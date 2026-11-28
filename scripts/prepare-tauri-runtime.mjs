@@ -40,8 +40,9 @@ async function main() {
   const target = targetDetails()
   const runtimeName = target.platform === 'win32' ? 'node.exe' : 'node'
   const windowsTarget = target.platform === 'win32'
-  const archiveName = `node-v${VERSION}-${target.platform}-${target.arch}.${windowsTarget ? 'zip' : 'tar.gz'}`
-  const archiveRoot = `node-v${VERSION}-${target.platform}-${target.arch}`
+  const archivePlatform = windowsTarget ? 'win' : target.platform
+  const archiveName = `node-v${VERSION}-${archivePlatform}-${target.arch}.${windowsTarget ? 'zip' : 'tar.gz'}`
+  const archiveRoot = `node-v${VERSION}-${archivePlatform}-${target.arch}`
   const baseUrl = `https://nodejs.org/dist/v${VERSION}`
   const temporary = path.join(ROOT, '.build', `node-runtime-download-${randomUUID()}`)
   const stagingOutput = path.join(ROOT, '.build', `tauri-runtime-staging-${randomUUID()}`)

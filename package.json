@@ -1,6 +1,6 @@
 {
     "name": "ai-worker",
-    "version": "0.1.2",
+    "version": "0.1.3",
     "description": "Local-first desktop subagent for MCP-compatible AI agents, with on-device inference and approval-gated workspace writes.",
     "main": "./out/main/index.js",
     "author": "AI-Worker Team <team@aiworker.app>",
