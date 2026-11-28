@@ -30,11 +30,13 @@ jobs:
             label: Linux x64
             bundle: appimage
             asset: AI-Worker-linux-x64.AppImage
+            deb_asset: AI-Worker-linux-x64.deb
           - runner: ubuntu-22.04-arm
             target: aarch64-unknown-linux-gnu
             label: Linux ARM64
             bundle: appimage
             asset: AI-Worker-linux-arm64.AppImage
+            deb_asset: AI-Worker-linux-arm64.deb
           - runner: windows-latest
             target: x86_64-pc-windows-msvc
             label: Windows x64
@@ -83,7 +85,7 @@ jobs:
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         with:
-          tauriScript: npm run tauri --
+          tauriScript: npm run tauri
           tagName: tauri-v__VERSION__
           releaseName: AI-Worker Tauri __VERSION__
           releaseBody: Platform installers for the Tauri desktop app. Download the file for your operating system and architecture, then follow the getting-started guide.
@@ -111,6 +113,21 @@ jobs:
           else
             digest="$(sha256sum "$ASSET" | awk '{print $1}')"
           fi
+          printf '%s  %s\n' "$digest" "$ASSET" > "${ASSET}.sha256"
+          gh release upload "$GITHUB_REF_NAME" "$ASSET" "${ASSET}.sha256" --clobber
+
+      - name: Upload stable Debian package and checksum
+        if: runner.os == 'Linux'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET: ${{ matrix.target }}
+          ASSET: ${{ matrix.deb_asset }}
+        run: |
+          set -euo pipefail
+          source_file="$(find "src-tauri/target/${TARGET}/release/bundle/deb" -type f -name '*.deb' -print -quit)"
+          test -n "$source_file"
+          cp "$source_file" "$ASSET"
+          digest="$(sha256sum "$ASSET" | awk '{print $1}')"
           printf '%s  %s\n' "$digest" "$ASSET" > "${ASSET}.sha256"
           gh release upload "$GITHUB_REF_NAME" "$ASSET" "${ASSET}.sha256" --clobber
 
@@ -142,7 +159,9 @@ jobs:
           macos-arm64=AI-Worker-macos-arm64.dmg
           macos-x64=AI-Worker-macos-x64.dmg
           linux-arm64=AI-Worker-linux-arm64.AppImage
+          linux-arm64-deb=AI-Worker-linux-arm64.deb
           linux-x64=AI-Worker-linux-x64.AppImage
+          linux-x64-deb=AI-Worker-linux-x64.deb
           windows-x64=AI-Worker-windows-x64-setup.exe
           MANIFEST
 
