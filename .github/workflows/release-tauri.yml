@@ -147,6 +147,8 @@ jobs:
     needs: build
     runs-on: ubuntu-22.04
     steps:
+      - uses: actions/checkout@v4
+
       - name: Create installer manifest
         run: |
           cat > install-manifest.txt <<'MANIFEST'
