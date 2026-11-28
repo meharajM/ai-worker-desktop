@@ -306,11 +306,14 @@ function isBrowserToolName(toolName: string): boolean {
   return (
     STATEFUL_BROWSER_TOOLS.includes(toolName) ||
     toolName.startsWith("playwright_") ||
-    toolName.startsWith("browser_")
+    toolName.startsWith("browser_") ||
+    toolName.endsWith("_page") ||
+    toolName === 'evaluate_script' ||
+    toolName === 'take_snapshot'
   );
 }
 
-const TAB_MANAGEMENT_TOOLS = new Set(["new_tab", "switch_tab", "close_tab", "get_tabs"]);
+const TAB_MANAGEMENT_TOOLS = new Set(["new_tab", "new_page", "switch_tab", "close_tab", "get_tabs"]);
 
 export class AgentRuntime implements IAgentClient {
   private messages: LLMMessage[] = [];
@@ -371,23 +374,31 @@ export class AgentRuntime implements IAgentClient {
   }
 
   private async ensureDedicatedTabForBrowserTool(toolName: string): Promise<void> {
-    if (this.options.isHeadless) return;
     if (!isBrowserToolName(toolName)) return;
     if (TAB_MANAGEMENT_TOOLS.has(toolName)) return;
     if (this.activeTabId !== undefined) return;
 
+    // Chrome DevTools attaches to the user's visible Chrome session, so a
+    // headless preference cannot be honored while that provider is active.
+    const usesChromeDevTools = getServers().some(
+      (server) => server.name === "chrome-devtools" && server.connected
+    );
+    if (this.options.isHeadless && !usesChromeDevTools) return;
+
     try {
-      // Reuse the bootstrap blank tab when it's the only tab.
-      // This avoids creating an extra "orphan" blank tab per task run.
-      const tabsResult = await executeToolCall("get_tabs", {});
-      const tabs = parseTabsFromResult(tabsResult);
-      if (tabs.length === 1 && tabs[0].url === "about:blank") {
-        this.activeTabId = tabs[0].index;
-        console.log(`[AgentRuntime] Claimed existing bootstrap tab ${tabs[0].index} for agent run`);
-        return;
+      if (!usesChromeDevTools) {
+        // Reuse the bootstrap blank tab when it's the only tab.
+        // This avoids creating an extra "orphan" blank tab per task run.
+        const tabsResult = await executeToolCall("get_tabs", {});
+        const tabs = parseTabsFromResult(tabsResult);
+        if (tabs.length === 1 && tabs[0].url === "about:blank") {
+          this.activeTabId = tabs[0].index;
+          console.log(`[AgentRuntime] Claimed existing bootstrap tab ${tabs[0].index} for agent run`);
+          return;
+        }
       }
 
-      const tabResult = await executeToolCall("new_tab", { url: "about:blank" });
+      const tabResult = await executeToolCall("new_tab", { url: "about:blank", _browserContextId: this.agentInstanceId });
       const tabId = parseTabIdFromResult(tabResult);
       if (tabId !== undefined) {
         this.activeTabId = tabId;
@@ -811,9 +822,10 @@ export class AgentRuntime implements IAgentClient {
               this.options.activeSessionId,
               this.options.fileWriteAutoApprove,
               this.options.signal,
-              this.options.isHeadless
+              this.options.isHeadless,
+              this.agentInstanceId
             );
-            if (call.name === "new_tab") {
+            if (call.name === "new_tab" || call.name === "new_page") {
               const newTabId = parseTabIdFromResult(rawResult as { result: unknown });
               if (newTabId !== undefined) {
                 this.activeTabId = newTabId;

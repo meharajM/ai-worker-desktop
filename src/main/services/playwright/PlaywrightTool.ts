@@ -38,6 +38,8 @@ export interface PlaywrightContext {
     page: Page | null;
     pagesMap: Map<number, Page>;
     registerPage(page: Page): number;
+    createIsolatedPage(url?: string, sourcePage?: Page): Promise<{ page: Page; tabId: number }>;
+    isIsolatedContext(context: BrowserContext): boolean;
     setPage(page: Page): void;
     callTool(name: string, args: any): Promise<ToolResult>;
     validateAndCorrectSelector(selector: string, text?: string, page?: Page): Promise<{ valid: boolean; correction?: string; error?: string }>;

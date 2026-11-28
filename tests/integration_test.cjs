@@ -86,10 +86,10 @@ function loadEnv() {
         const bodyContent = await window.content();
         console.log(`ℹ️  Page Content Dump:\n${bodyContent}`);
 
-        // 1. App Loaded (Check for Mic Button - always visible)
-        // Title might be hidden if chat history exists
-        await window.locator('button[title="Start Voice Mode"]').waitFor({ state: 'visible', timeout: 15000 });
-        console.log('✅ Voice Input Found (App Loaded)');
+        // 1. App Loaded. Voice may be disabled by the secure runtime.
+        await window.locator('button[title="Start Voice Mode"], button[aria-label="Voice input unavailable"]').first()
+            .waitFor({ state: 'visible', timeout: 15000 });
+        console.log('✅ Accessible voice control found (App Loaded)');
 
         const titleVisible = await window.isVisible('text=AI Worker');
         if (titleVisible) console.log('✅ Welcome Title Visible');

@@ -273,7 +273,88 @@ fn client_is_installed(profile: &ClientProfile) -> bool {
     }
 }
 
-fn bundled_paths<R: tauri::Runtime>(app: &AppHandle<R>) -> Result<(PathBuf, PathBuf), String> {
+fn copy_directory(source: &Path, destination: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(destination)?;
+    for entry in fs::read_dir(source)? {
+        let entry = entry?;
+        let source_path = entry.path();
+        let destination_path = destination.join(entry.file_name());
+        let file_type = entry.file_type()?;
+        if file_type.is_dir() {
+            copy_directory(&source_path, &destination_path)?;
+        } else if file_type.is_file() {
+            fs::copy(source_path, destination_path)?;
+        }
+    }
+    Ok(())
+}
+
+fn stable_appimage_mcp_root<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    resource_mcp_root: &Path,
+) -> Result<PathBuf, String> {
+    let app_data = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("Could not locate AI-Worker's app data folder: {error}"))?;
+    let destination = app_data.join("mcp-runtime");
+    let version_marker = destination.join(".ai-worker-version");
+    let expected_version = env!("CARGO_PKG_VERSION");
+    let ready = fs::read_to_string(&version_marker).is_ok_and(|version| {
+        version.trim() == expected_version
+            && destination.join("runtime/node").is_file()
+            && destination
+                .join("scripts/ai-worker-readonly-mcp.mjs")
+                .is_file()
+    });
+    if ready {
+        return Ok(destination);
+    }
+
+    fs::create_dir_all(&app_data)
+        .map_err(|error| format!("Could not prepare AI-Worker's local MCP folder: {error}"))?;
+    let staging = app_data.join(format!(".mcp-runtime-installing-{}", std::process::id()));
+    let previous = app_data.join(".mcp-runtime-previous");
+    let _ = fs::remove_dir_all(&staging);
+    let _ = fs::remove_dir_all(&previous);
+    copy_directory(resource_mcp_root, &staging)
+        .map_err(|error| format!("Could not copy AI-Worker's bundled MCP runtime: {error}"))?;
+    fs::write(staging.join(".ai-worker-version"), expected_version)
+        .map_err(|error| format!("Could not finalize AI-Worker's MCP runtime: {error}"))?;
+
+    let had_previous = destination.exists();
+    if had_previous {
+        fs::rename(&destination, &previous)
+            .map_err(|error| format!("Could not update AI-Worker's MCP runtime: {error}"))?;
+    }
+    if let Err(error) = fs::rename(&staging, &destination) {
+        if had_previous {
+            let _ = fs::rename(&previous, &destination);
+        }
+        let _ = fs::remove_dir_all(&staging);
+        return Err(format!(
+            "Could not install AI-Worker's MCP runtime: {error}"
+        ));
+    }
+    if had_previous {
+        let _ = fs::remove_dir_all(previous);
+    }
+    Ok(destination)
+}
+
+fn app_executable() -> Result<PathBuf, String> {
+    #[cfg(target_os = "linux")]
+    if let Some(appimage) = env::var_os("APPIMAGE").map(PathBuf::from) {
+        if appimage.is_file() {
+            return Ok(appimage);
+        }
+    }
+    env::current_exe().map_err(|error| format!("Could not locate AI-Worker's executable: {error}"))
+}
+
+fn bundled_paths<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+) -> Result<(PathBuf, PathBuf, PathBuf), String> {
     let node_name = if cfg!(target_os = "windows") {
         "node.exe"
     } else {
@@ -294,7 +375,26 @@ fn bundled_paths<R: tauri::Runtime>(app: &AppHandle<R>) -> Result<(PathBuf, Path
             root.join("scripts/ai-worker-readonly-mcp.mjs")
         };
         if runtime.is_file() && adapter.is_file() {
-            return Ok((runtime, adapter));
+            let mcp_root = if cfg!(target_os = "linux") && env::var_os("APPIMAGE").is_some() {
+                stable_appimage_mcp_root(app, &root.join("mcp"))?
+            } else if root.ends_with("Resources") || root.ends_with("resources") {
+                root.join("mcp")
+            } else {
+                root.to_owned()
+            };
+            let runtime = if root.ends_with("Resources") || root.ends_with("resources") {
+                mcp_root.join("runtime").join(node_name)
+            } else {
+                mcp_root.join(".build/tauri-runtime").join(node_name)
+            };
+            let adapter = if root.ends_with("Resources") || root.ends_with("resources") {
+                mcp_root.join("scripts/ai-worker-readonly-mcp.mjs")
+            } else {
+                mcp_root.join("scripts/ai-worker-readonly-mcp.mjs")
+            };
+            if runtime.is_file() && adapter.is_file() {
+                return Ok((runtime, adapter, app_executable()?));
+            }
         }
     }
     Err("AI-Worker's local MCP runtime is missing. Reinstall the app or run `npm run tauri:prepare-runtime` in the source checkout.".into())
@@ -305,8 +405,28 @@ fn json_entry(
     node: &str,
     adapter: &str,
     opencode_layout: OpenCodeLayout,
+    executable: &str,
 ) -> Value {
-    match profile.format {
+    json_entry_with_environment(profile, node, adapter, opencode_layout, Some(executable))
+}
+
+fn legacy_json_entry(
+    profile: &ClientProfile,
+    node: &str,
+    adapter: &str,
+    opencode_layout: OpenCodeLayout,
+) -> Value {
+    json_entry_with_environment(profile, node, adapter, opencode_layout, None)
+}
+
+fn json_entry_with_environment(
+    profile: &ClientProfile,
+    node: &str,
+    adapter: &str,
+    opencode_layout: OpenCodeLayout,
+    executable: Option<&str>,
+) -> Value {
+    let mut entry = match profile.format {
         ConfigFormat::OpenCodeJson => match opencode_layout {
             OpenCodeLayout::LegacyV1 => json!({
                 "type": "local",
@@ -334,7 +454,73 @@ fn json_entry(
             "command": node,
             "args": [adapter]
         }),
+    };
+    if let Some(executable) = executable {
+        let environment = json!({ "AI_WORKER_TAURI_EXECUTABLE": executable });
+        let key = if matches!(profile.format, ConfigFormat::OpenCodeJson) {
+            "environment"
+        } else {
+            "env"
+        };
+        entry[key] = environment;
     }
+    entry
+}
+
+fn codex_entry(node: &str, adapter: &str, executable: Option<&str>) -> Item {
+    let mut server = Table::new();
+    server["command"] = value(node);
+    server["args"] = value(Array::from_iter([adapter]));
+    server["enabled_tools"] = value(Array::from_iter(TOOLS.iter().copied()));
+    server["tool_timeout_sec"] = value(315);
+    if let Some(executable) = executable {
+        let mut environment = Table::new();
+        environment["AI_WORKER_TAURI_EXECUTABLE"] = value(executable);
+        server["env"] = Item::Table(environment);
+    }
+    Item::Table(server)
+}
+
+fn codex_entry_matches(entry: &Item, node: &str, adapter: &str, executable: Option<&str>) -> bool {
+    let Some(server) = entry.as_table() else {
+        return false;
+    };
+    let expected_fields = 4 + usize::from(executable.is_some());
+    server.len() == expected_fields
+        && server.get("command").and_then(Item::as_str) == Some(node)
+        && server
+            .get("args")
+            .and_then(Item::as_array)
+            .is_some_and(|args| {
+                args.len() == 1
+                    && args.get(0).and_then(|argument| argument.as_str()) == Some(adapter)
+            })
+        && server
+            .get("enabled_tools")
+            .and_then(Item::as_array)
+            .is_some_and(|tools| {
+                tools.len() == TOOLS.len()
+                    && tools
+                        .iter()
+                        .zip(TOOLS)
+                        .all(|(tool, expected)| tool.as_str() == Some(expected))
+            })
+        && server.get("tool_timeout_sec").and_then(Item::as_integer) == Some(315)
+        && match executable {
+            Some(executable) => {
+                server
+                    .get("env")
+                    .and_then(Item::as_table)
+                    .is_some_and(|environment| {
+                        environment.len() == 1
+                            && environment
+                                .get("AI_WORKER_TAURI_EXECUTABLE")
+                                .and_then(Item::as_str)
+                                == Some(executable)
+                    })
+            }
+            None => !server.contains_key("env"),
+        }
 }
 
 fn detect_opencode_layout(root: &Value) -> OpenCodeLayout {
@@ -417,7 +603,13 @@ fn json_config_root_mut<'a>(
     }
 }
 
-fn json_is_connected(profile: &ClientProfile, path: &Path, node: &str, adapter: &str) -> bool {
+fn json_is_connected(
+    profile: &ClientProfile,
+    path: &Path,
+    node: &str,
+    adapter: &str,
+    executable: &str,
+) -> bool {
     let Ok(contents) = fs::read_to_string(path) else {
         return false;
     };
@@ -428,7 +620,7 @@ fn json_is_connected(profile: &ClientProfile, path: &Path, node: &str, adapter: 
         let Ok(Some((layout, entry))) = opencode_entry(&root) else {
             return false;
         };
-        return entry == json_entry(profile, node, adapter, layout);
+        return entry == json_entry(profile, node, adapter, layout, executable);
     }
     let layout = OpenCodeLayout::CurrentV2;
     let Some(servers) = root
@@ -443,10 +635,10 @@ fn json_is_connected(profile: &ClientProfile, path: &Path, node: &str, adapter: 
     };
     servers
         .get(SERVER_KEY)
-        .is_some_and(|entry| entry == &json_entry(profile, node, adapter, layout))
+        .is_some_and(|entry| entry == &json_entry(profile, node, adapter, layout, executable))
 }
 
-fn toml_is_connected(path: &Path, node: &str, adapter: &str) -> bool {
+fn toml_is_connected(path: &Path, node: &str, adapter: &str, executable: &str) -> bool {
     let Ok(contents) = fs::read_to_string(path) else {
         return false;
     };
@@ -464,25 +656,38 @@ fn toml_is_connected(path: &Path, node: &str, adapter: &str) -> bool {
                     .get("args")
                     .and_then(Item::as_array)
                     .is_some_and(|args| args.iter().any(|arg| arg.as_str() == Some(adapter)))
+                && server
+                    .get("env")
+                    .and_then(Item::as_table)
+                    .and_then(|environment| environment.get("AI_WORKER_TAURI_EXECUTABLE"))
+                    .and_then(Item::as_str)
+                    == Some(executable)
         })
 }
 
-fn is_connected(profile: &ClientProfile, node: &str, adapter: &str) -> bool {
+fn is_connected(profile: &ClientProfile, node: &str, adapter: &str, executable: &str) -> bool {
     if !profile.config_path.exists() {
         return false;
     }
     match profile.format {
-        ConfigFormat::CodexToml => toml_is_connected(&profile.config_path, node, adapter),
-        _ => json_is_connected(profile, &profile.config_path, node, adapter),
+        ConfigFormat::CodexToml => {
+            toml_is_connected(&profile.config_path, node, adapter, executable)
+        }
+        _ => json_is_connected(profile, &profile.config_path, node, adapter, executable),
     }
 }
 
-fn status(profile: &ClientProfile, node: &str, adapter: &str) -> AgentClientStatus {
+fn status(
+    profile: &ClientProfile,
+    node: &str,
+    adapter: &str,
+    executable: &str,
+) -> AgentClientStatus {
     AgentClientStatus {
         id: client_id(profile),
         name: profile.name.to_owned(),
         installed: client_is_installed(profile),
-        connected: is_connected(profile, node, adapter),
+        connected: is_connected(profile, node, adapter, executable),
         config_path: profile.config_path.to_string_lossy().into_owned(),
     }
 }
@@ -557,7 +762,12 @@ fn write_atomic(path: &Path, content: &str) -> Result<(), String> {
     })
 }
 
-fn update_json(profile: &ClientProfile, node: &str, adapter: &str) -> Result<(), String> {
+fn update_json(
+    profile: &ClientProfile,
+    node: &str,
+    adapter: &str,
+    executable: &str,
+) -> Result<(), String> {
     let mut root = if profile.config_path.exists() {
         let contents = fs::read_to_string(&profile.config_path).map_err(|error| {
             format!("Could not read {}: {error}", profile.config_path.display())
@@ -575,20 +785,27 @@ fn update_json(profile: &ClientProfile, node: &str, adapter: &str) -> Result<(),
     };
     let servers = json_config_root_mut(&mut root, profile, layout)?;
     if let Some(existing) = servers.get(SERVER_KEY) {
-        if existing == &json_entry(profile, node, adapter, layout) {
+        if existing == &json_entry(profile, node, adapter, layout, executable) {
             return Ok(());
         }
-        return Err(format!("{} already contains an MCP entry named `{SERVER_KEY}`. AI-Worker left it unchanged; rename that entry before connecting.", profile.config_path.display()));
+        if existing != &legacy_json_entry(profile, node, adapter, layout) {
+            return Err(format!("{} already contains an MCP entry named `{SERVER_KEY}`. AI-Worker left it unchanged; rename that entry before connecting.", profile.config_path.display()));
+        }
     }
     servers.insert(
         SERVER_KEY.to_owned(),
-        json_entry(profile, node, adapter, layout),
+        json_entry(profile, node, adapter, layout, executable),
     );
     let contents = serde_json::to_string_pretty(&root).map_err(|error| error.to_string())? + "\n";
     write_atomic(&profile.config_path, &contents)
 }
 
-fn update_codex(profile: &ClientProfile, node: &str, adapter: &str) -> Result<(), String> {
+fn update_codex(
+    profile: &ClientProfile,
+    node: &str,
+    adapter: &str,
+    executable: &str,
+) -> Result<(), String> {
     let mut document = if profile.config_path.exists() {
         let contents = fs::read_to_string(&profile.config_path).map_err(|error| {
             format!("Could not read {}: {error}", profile.config_path.display())
@@ -608,28 +825,24 @@ fn update_codex(profile: &ClientProfile, node: &str, adapter: &str) -> Result<()
                 .to_owned()
         })?;
     if let Some(existing) = servers.get(SERVER_KEY) {
-        if existing.as_table().is_some_and(|server| {
-            server.get("command").and_then(Item::as_str) == Some(node)
-                && server
-                    .get("args")
-                    .and_then(Item::as_array)
-                    .is_some_and(|args| args.iter().any(|arg| arg.as_str() == Some(adapter)))
-        }) {
+        if codex_entry_matches(existing, node, adapter, Some(executable)) {
             return Ok(());
         }
-        return Err(format!("{} already contains an MCP entry named `{SERVER_KEY}`. AI-Worker left it unchanged; rename that entry before connecting.", profile.config_path.display()));
+        if !codex_entry_matches(existing, node, adapter, None) {
+            return Err(format!("{} already contains an MCP entry named `{SERVER_KEY}`. AI-Worker left it unchanged; rename that entry before connecting.", profile.config_path.display()));
+        }
     }
 
-    let mut server = Table::new();
-    server["command"] = value(node);
-    server["args"] = value(Array::from_iter([adapter]));
-    server["enabled_tools"] = value(Array::from_iter(TOOLS.iter().copied()));
-    server["tool_timeout_sec"] = value(315);
-    servers.insert(SERVER_KEY, Item::Table(server));
+    servers.insert(SERVER_KEY, codex_entry(node, adapter, Some(executable)));
     write_atomic(&profile.config_path, &document.to_string())
 }
 
-fn remove_json(profile: &ClientProfile, node: &str, adapter: &str) -> Result<(), String> {
+fn remove_json(
+    profile: &ClientProfile,
+    node: &str,
+    adapter: &str,
+    executable: &str,
+) -> Result<(), String> {
     let contents = fs::read_to_string(&profile.config_path)
         .map_err(|error| format!("Could not read {}: {error}", profile.config_path.display()))?;
     let mut root = serde_json::from_str::<Value>(&contents).map_err(|_| {
@@ -644,7 +857,9 @@ fn remove_json(profile: &ClientProfile, node: &str, adapter: &str) -> Result<(),
     let Some(existing) = servers.get(SERVER_KEY) else {
         return Ok(());
     };
-    if existing != &json_entry(profile, node, adapter, layout) {
+    if existing != &json_entry(profile, node, adapter, layout, executable)
+        && existing != &legacy_json_entry(profile, node, adapter, layout)
+    {
         return Err("The existing AI-Worker-named MCP entry differs from this installation. It was left unchanged.".into());
     }
     servers.remove(SERVER_KEY);
@@ -652,7 +867,12 @@ fn remove_json(profile: &ClientProfile, node: &str, adapter: &str) -> Result<(),
     write_atomic(&profile.config_path, &contents)
 }
 
-fn remove_codex(profile: &ClientProfile, node: &str, adapter: &str) -> Result<(), String> {
+fn remove_codex(
+    profile: &ClientProfile,
+    node: &str,
+    adapter: &str,
+    executable: &str,
+) -> Result<(), String> {
     let contents = fs::read_to_string(&profile.config_path)
         .map_err(|error| format!("Could not read {}: {error}", profile.config_path.display()))?;
     let mut document = contents
@@ -668,13 +888,8 @@ fn remove_codex(profile: &ClientProfile, node: &str, adapter: &str) -> Result<()
     let Some(existing) = servers.get(SERVER_KEY) else {
         return Ok(());
     };
-    let ours = existing.as_table().is_some_and(|server| {
-        server.get("command").and_then(Item::as_str) == Some(node)
-            && server
-                .get("args")
-                .and_then(Item::as_array)
-                .is_some_and(|args| args.iter().any(|arg| arg.as_str() == Some(adapter)))
-    });
+    let ours = codex_entry_matches(existing, node, adapter, Some(executable))
+        || codex_entry_matches(existing, node, adapter, None);
     if !ours {
         return Err("The existing AI-Worker-named MCP entry differs from this installation. It was left unchanged.".into());
     }
@@ -689,12 +904,13 @@ pub fn list_agent_clients(app: AppHandle) -> Result<Vec<AgentClientStatus>, Stri
         .home_dir()
         .map_err(|error| format!("Could not locate the user home folder: {error}"))?;
     let clients = profiles(&home);
-    let (node, adapter) = bundled_paths(&app)?;
+    let (node, adapter, executable) = bundled_paths(&app)?;
     let node = node.to_string_lossy();
     let adapter = adapter.to_string_lossy();
+    let executable = executable.to_string_lossy();
     Ok(clients
         .iter()
-        .map(|profile| status(profile, &node, &adapter))
+        .map(|profile| status(profile, &node, &adapter, &executable))
         .collect())
 }
 
@@ -709,14 +925,15 @@ pub fn connect_agent_client(
         .map_err(|error| format!("Could not locate the user home folder: {error}"))?;
     let clients = profiles(&home);
     let profile = profile_by_id(&clients, &client_id)?;
-    let (node, adapter) = bundled_paths(&app)?;
+    let (node, adapter, executable) = bundled_paths(&app)?;
     let node = node.to_string_lossy().into_owned();
     let adapter = adapter.to_string_lossy().into_owned();
+    let executable = executable.to_string_lossy().into_owned();
     match profile.format {
-        ConfigFormat::CodexToml => update_codex(profile, &node, &adapter)?,
-        _ => update_json(profile, &node, &adapter)?,
+        ConfigFormat::CodexToml => update_codex(profile, &node, &adapter, &executable)?,
+        _ => update_json(profile, &node, &adapter, &executable)?,
     }
-    Ok(status(profile, &node, &adapter))
+    Ok(status(profile, &node, &adapter, &executable))
 }
 
 #[tauri::command]
@@ -730,22 +947,25 @@ pub fn disconnect_agent_client(
         .map_err(|error| format!("Could not locate the user home folder: {error}"))?;
     let clients = profiles(&home);
     let profile = profile_by_id(&clients, &client_id)?;
-    let (node, adapter) = bundled_paths(&app)?;
+    let (node, adapter, executable) = bundled_paths(&app)?;
     let node = node.to_string_lossy().into_owned();
     let adapter = adapter.to_string_lossy().into_owned();
+    let executable = executable.to_string_lossy().into_owned();
     if profile.config_path.exists() {
         match profile.format {
-            ConfigFormat::CodexToml => remove_codex(profile, &node, &adapter)?,
-            _ => remove_json(profile, &node, &adapter)?,
+            ConfigFormat::CodexToml => remove_codex(profile, &node, &adapter, &executable)?,
+            _ => remove_json(profile, &node, &adapter, &executable)?,
         }
     }
-    Ok(status(profile, &node, &adapter))
+    Ok(status(profile, &node, &adapter, &executable))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    const TEST_EXECUTABLE: &str = "/Applications/AI-Worker.app/Contents/MacOS/AI-Worker";
 
     struct TestDirectory(PathBuf);
 
@@ -790,7 +1010,13 @@ mod tests {
         )
         .unwrap();
 
-        update_json(&profile, "/usr/bin/node", "/opt/ai-worker/adapter.mjs").unwrap();
+        update_json(
+            &profile,
+            "/usr/bin/node",
+            "/opt/ai-worker/adapter.mjs",
+            TEST_EXECUTABLE,
+        )
+        .unwrap();
         let updated: Value =
             serde_json::from_slice(&fs::read(&profile.config_path).unwrap()).unwrap();
         assert_eq!(updated["other"], true);
@@ -801,10 +1027,17 @@ mod tests {
             &profile,
             &profile.config_path,
             "/usr/bin/node",
-            "/opt/ai-worker/adapter.mjs"
+            "/opt/ai-worker/adapter.mjs",
+            TEST_EXECUTABLE
         ));
 
-        remove_json(&profile, "/usr/bin/node", "/opt/ai-worker/adapter.mjs").unwrap();
+        remove_json(
+            &profile,
+            "/usr/bin/node",
+            "/opt/ai-worker/adapter.mjs",
+            TEST_EXECUTABLE,
+        )
+        .unwrap();
         let removed: Value =
             serde_json::from_slice(&fs::read(&profile.config_path).unwrap()).unwrap();
         assert!(removed["mcp"][SERVER_KEY].is_null());
@@ -816,7 +1049,13 @@ mod tests {
         let directory = TestDirectory::new();
         let profile = profile(&directory, "opencode", ConfigFormat::OpenCodeJson);
 
-        update_json(&profile, "/usr/bin/node", "/opt/ai-worker/adapter.mjs").unwrap();
+        update_json(
+            &profile,
+            "/usr/bin/node",
+            "/opt/ai-worker/adapter.mjs",
+            TEST_EXECUTABLE,
+        )
+        .unwrap();
         let updated: Value =
             serde_json::from_slice(&fs::read(&profile.config_path).unwrap()).unwrap();
         assert_eq!(
@@ -825,7 +1064,13 @@ mod tests {
         );
         assert!(updated["mcp"][SERVER_KEY].is_null());
 
-        remove_json(&profile, "/usr/bin/node", "/opt/ai-worker/adapter.mjs").unwrap();
+        remove_json(
+            &profile,
+            "/usr/bin/node",
+            "/opt/ai-worker/adapter.mjs",
+            TEST_EXECUTABLE,
+        )
+        .unwrap();
     }
 
     #[test]
@@ -833,7 +1078,13 @@ mod tests {
         let directory = TestDirectory::new();
         let profile = profile(&directory, "copilot", ConfigFormat::McpServersJson);
 
-        update_json(&profile, "/usr/bin/node", "/opt/ai-worker/adapter.mjs").unwrap();
+        update_json(
+            &profile,
+            "/usr/bin/node",
+            "/opt/ai-worker/adapter.mjs",
+            TEST_EXECUTABLE,
+        )
+        .unwrap();
         let updated: Value =
             serde_json::from_slice(&fs::read(&profile.config_path).unwrap()).unwrap();
         assert_eq!(updated["mcpServers"][SERVER_KEY]["type"], "local");
@@ -848,6 +1099,83 @@ mod tests {
     }
 
     #[test]
+    fn reconnect_migrates_and_disconnects_exact_legacy_json_entry() {
+        let directory = TestDirectory::new();
+        let profile = profile(&directory, "cursor", ConfigFormat::McpServersJson);
+        let legacy = legacy_json_entry(
+            &profile,
+            "/usr/bin/node",
+            "/opt/ai-worker/adapter.mjs",
+            OpenCodeLayout::CurrentV2,
+        );
+        fs::write(
+            &profile.config_path,
+            serde_json::to_vec(&json!({
+                "mcpServers": {
+                    "docs": { "command": "docs-mcp" },
+                    SERVER_KEY: legacy
+                }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        update_json(
+            &profile,
+            "/usr/bin/node",
+            "/opt/ai-worker/adapter.mjs",
+            TEST_EXECUTABLE,
+        )
+        .unwrap();
+        let updated: Value =
+            serde_json::from_slice(&fs::read(&profile.config_path).unwrap()).unwrap();
+        assert_eq!(
+            updated["mcpServers"][SERVER_KEY]["env"]["AI_WORKER_TAURI_EXECUTABLE"],
+            TEST_EXECUTABLE
+        );
+        assert_eq!(updated["mcpServers"]["docs"]["command"], "docs-mcp");
+
+        remove_json(
+            &profile,
+            "/usr/bin/node",
+            "/opt/ai-worker/adapter.mjs",
+            TEST_EXECUTABLE,
+        )
+        .unwrap();
+        let removed: Value =
+            serde_json::from_slice(&fs::read(&profile.config_path).unwrap()).unwrap();
+        assert!(removed["mcpServers"][SERVER_KEY].is_null());
+        assert_eq!(removed["mcpServers"]["docs"]["command"], "docs-mcp");
+    }
+
+    #[test]
+    fn reconnect_migrates_exact_legacy_codex_entry() {
+        let directory = TestDirectory::new();
+        let profile = profile(&directory, "codex", ConfigFormat::CodexToml);
+        let mut document = DocumentMut::new();
+        document["mcp_servers"] = Item::Table(Table::new());
+        document["mcp_servers"][SERVER_KEY] =
+            codex_entry("/usr/bin/node", "/opt/ai-worker/adapter.mjs", None);
+        fs::write(&profile.config_path, document.to_string()).unwrap();
+
+        update_codex(
+            &profile,
+            "/usr/bin/node",
+            "/opt/ai-worker/adapter.mjs",
+            TEST_EXECUTABLE,
+        )
+        .unwrap();
+        let updated = fs::read_to_string(&profile.config_path)
+            .unwrap()
+            .parse::<DocumentMut>()
+            .unwrap();
+        assert_eq!(
+            updated["mcp_servers"][SERVER_KEY]["env"]["AI_WORKER_TAURI_EXECUTABLE"].as_str(),
+            Some(TEST_EXECUTABLE)
+        );
+    }
+
+    #[test]
     fn commented_opencode_jsonc_is_left_unchanged() {
         let directory = TestDirectory::new();
         let profile = profile(&directory, "opencode", ConfigFormat::OpenCodeJson);
@@ -855,8 +1183,13 @@ mod tests {
             "{\n  \"mcp\": {\n    // Keep this user comment.\n    \"servers\": {}\n  }\n}\n";
         fs::write(&profile.config_path, original).unwrap();
 
-        let error =
-            update_json(&profile, "/usr/bin/node", "/opt/ai-worker/adapter.mjs").unwrap_err();
+        let error = update_json(
+            &profile,
+            "/usr/bin/node",
+            "/opt/ai-worker/adapter.mjs",
+            TEST_EXECUTABLE,
+        )
+        .unwrap_err();
 
         assert!(error.contains("left it unchanged"));
         assert_eq!(fs::read_to_string(&profile.config_path).unwrap(), original);
@@ -872,7 +1205,13 @@ mod tests {
         fs::write(&profile.config_path, "{}\n").unwrap();
         fs::set_permissions(&profile.config_path, fs::Permissions::from_mode(0o640)).unwrap();
 
-        update_json(&profile, "/usr/bin/node", "/opt/ai-worker/adapter.mjs").unwrap();
+        update_json(
+            &profile,
+            "/usr/bin/node",
+            "/opt/ai-worker/adapter.mjs",
+            TEST_EXECUTABLE,
+        )
+        .unwrap();
 
         assert_eq!(
             fs::metadata(&profile.config_path)

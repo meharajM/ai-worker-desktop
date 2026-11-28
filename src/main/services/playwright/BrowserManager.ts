@@ -51,6 +51,7 @@ export class BrowserManager {
     private context: BrowserContext | null = null;
     private page: Page | null = null;
     private pagesMap = new Map<number, Page>();
+    private isolatedContexts = new Set<BrowserContext>();
     private nextTabId = 1;
     private store: Store<Record<string, unknown>>;
     /** Ensures concurrent callTool calls don't trigger multiple browser launches */
@@ -347,6 +348,11 @@ export class BrowserManager {
 
         page.on('close', () => {
             this.pagesMap.delete(id);
+            const pageContext = page.context();
+            if (this.isolatedContexts.has(pageContext) && pageContext.pages().every(p => p.isClosed())) {
+                this.isolatedContexts.delete(pageContext);
+                void pageContext.close().catch(() => {});
+            }
             if (this.page === page) {
                 const remaining = Array.from(this.pagesMap.values());
                 this.page = remaining.length > 0 ? remaining[remaining.length - 1] : null;
@@ -365,6 +371,34 @@ export class BrowserManager {
         });
 
         return id;
+    }
+
+    async createIsolatedPage(url?: string, sourcePage?: Page): Promise<{ page: Page; tabId: number }> {
+        await this.ensureBrowser();
+        let isolatedContext = sourcePage?.context();
+        const reuseContext = !!isolatedContext && this.isolatedContexts.has(isolatedContext);
+        if (!reuseContext) {
+            const browser = this.context?.browser();
+            if (!browser) throw new Error('The active browser cannot create isolated agent sessions.');
+            isolatedContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+            this.isolatedContexts.add(isolatedContext);
+        }
+        try {
+            const page = await isolatedContext!.newPage();
+            const tabId = this.registerPage(page);
+            if (((this.store as any).get('mcpPlaywright') || {}).blockAds !== false) {
+                await this.enableResourceBlocking(page);
+            }
+            this.page = page;
+            if (url) await page.goto(url, { waitUntil: 'domcontentloaded' });
+            return { page, tabId };
+        } catch (error) {
+            if (!reuseContext) {
+                this.isolatedContexts.delete(isolatedContext!);
+                await isolatedContext!.close().catch(() => {});
+            }
+            throw error;
+        }
     }
 
     private async ensureHeadlessPage(): Promise<Page> {
@@ -480,6 +514,7 @@ export class BrowserManager {
                 this.page = target;
                 return target;
             }
+            throw new Error(`Browser tab ${String(args.tabId)} is no longer available.`);
         }
 
         if (!this.page || this.page.isClosed()) {
@@ -510,6 +545,14 @@ export class BrowserManager {
         return this.context;
     }
 
+    getContextForPage(page: Page): BrowserContext {
+        return page.context();
+    }
+
+    isIsolatedContext(context: BrowserContext): boolean {
+        return this.isolatedContexts.has(context);
+    }
+
     getPagesMap(): Map<number, Page> {
         return this.pagesMap;
     }
@@ -530,6 +573,8 @@ export class BrowserManager {
             this.page = null;
             this.pagesMap.clear();
         }
+        await Promise.all(Array.from(this.isolatedContexts, context => context.close().catch(() => {})));
+        this.isolatedContexts.clear();
         if (this.headlessBrowser) {
             await this.headlessBrowser.close().catch(e => console.error('[BrowserManager] Error closing headless browser:', e));
             this.headlessBrowser = null;

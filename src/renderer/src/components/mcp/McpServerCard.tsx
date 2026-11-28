@@ -174,8 +174,15 @@ export function McpServerCard({
 
           {isExpanded && (
             <div className="p-4 space-y-4">
+              {server.name === 'chrome-devtools' && (
+                <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-[var(--text-xs)] text-[var(--color-text-muted)] leading-relaxed">
+                  Requires Chrome 144+. Enable Remote Debugging at <code>chrome://inspect/#remote-debugging</code>, then connect here and approve Chrome’s prompt. Agents use your active Chrome profile, including signed-in sessions. Page content is passed to the selected model; local-only mode uses on-device inference, while connected mode may use a cloud model. Chrome remains visible, so headless mode is unavailable while connected.
+                </div>
+              )}
               <p className="text-[var(--color-text-muted)] text-[var(--text-xs)]">
-                Connect this service explicitly when needed. Connections are never restored on startup.
+                {server.name === 'chrome-devtools'
+                  ? 'Connect explicitly to attach this app to the currently running Chrome session.'
+                  : 'Connect this service explicitly when needed. Connections are never restored on startup.'}
               </p>
 
               {/* Tools List */}

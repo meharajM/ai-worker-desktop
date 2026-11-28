@@ -106,9 +106,10 @@ Can you help me troubleshoot this?`;
   }, []);
 
   const localServers = servers.filter((server) =>
-    server.type === 'stdio' &&
-    !server.url &&
-    (server.command === 'internal-memory' || server.command === 'internal-filesystem')
+    (server.type === 'stdio' &&
+      !server.url &&
+      (server.command === 'internal-memory' || server.command === 'internal-filesystem')) ||
+    server.name === 'chrome-devtools'
   );
   const visibleServers = connectedMode ? servers : localServers;
   const connectedCount = visibleServers.filter((s) => s.connected).length;

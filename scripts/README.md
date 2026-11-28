@@ -5,7 +5,7 @@
 - `install.sh` downloads the latest Tauri installer for macOS or Linux, verifies its SHA-256 sidecar, installs it, and launches AI-Worker.
 - `install.ps1` does the same for the per-user Windows installer.
 - `install-mac.sh`, `install-linux.sh`, and `install-windows.ps1` are platform-specific aliases for those two scripts.
-- `prepare-tauri-runtime.mjs` adds the matching Node.js executable and license to the Tauri app resources. Cross-target macOS builds download the matching official Node archive and verify its published SHA-256 before bundling.
+- `prepare-tauri-runtime.mjs` downloads the matching official Node.js archive for every target, verifies its published SHA-256, and bundles the executable and license. This avoids shipping package-manager launchers that depend on libraries installed only on the build machine.
 
 Developer install commands:
 

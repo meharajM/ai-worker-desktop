@@ -19,7 +19,7 @@
  * Consumed by: AgentRuntime (agent-runtime.ts)
  */
 
-import { executeToolCall } from "../mcp";
+import { executeToolCall, findServerForTool } from "../mcp";
 import { analyzeToolOutput } from "../result-reporter";
 import { type LLMMessage } from "../types";
 import { laneManager } from "../execution-lanes";
@@ -248,8 +248,10 @@ export async function executeWithSelfHealing(
     activeSessionId: string | undefined,
     fileWriteAutoApprove: boolean | undefined,
     signal: AbortSignal | undefined,
-    isHeadless?: boolean
+    isHeadless?: boolean,
+    browserContextId?: string
 ): Promise<{ result: unknown; error?: string }> {
+    if (browserContextId) args = { ...args, _browserContextId: browserContextId };
     return _executeWithRetry(
         name,
         args,
@@ -292,12 +294,18 @@ async function _executeWithRetry(
         // ── Tab isolation: inject tabId for browser tools ─────────────────────────
         // WHY: Parallel sub-agents each get a dedicated tab. Injecting tabId here
         // ensures all browser tool calls from this agent stay in their own tab.
-        if (tabId !== undefined && (STATEFUL_BROWSER_TOOLS.includes(name) || name.startsWith('playwright_') || name.startsWith('browser_'))) {
+        const selectedServer = findServerForTool(name);
+        const selectedTool = selectedServer?.tools.find(tool => tool.name === name);
+        const chromePageTool = selectedServer?.name === 'chrome-devtools' &&
+            !!(selectedTool?.inputSchema as Record<string, any> | undefined)?.properties?.pageId;
+        if (tabId !== undefined && chromePageTool) {
+            args = { ...args, pageId: tabId };
+        } else if (tabId !== undefined && (STATEFUL_BROWSER_TOOLS.includes(name) || name.startsWith('playwright_') || name.startsWith('browser_'))) {
             args = { ...args, tabId };
         }
 
         // ── Headless toggle: inject _headless into args ───────────────────────────
-        if (isHeadless) {
+        if (isHeadless && selectedServer?.name !== 'chrome-devtools') {
             args = { ...args, _headless: true };
         }
 
@@ -314,7 +322,9 @@ async function _executeWithRetry(
         //   - Browser Serial: stateful browser tools (navigate, click, etc.)
         //   - Tab Serial: per-tab tools (scoped to a specific tab)
         //   - API Parallel: stateless API tools (memory, filesystem, etc.)
-        const lane = laneManager.getLane(name, { tabId });
+        const lane = chromePageTool && tabId !== undefined
+            ? laneManager.getTabLane(tabId)
+            : laneManager.getLane(name, { tabId });
         const timeoutMs = laneManager.getTimeoutForTool(name);
         const result = await lane.run(
             async () => executeToolCall(name, args),

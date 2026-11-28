@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { createHash } from 'node:crypto'
-import { chmod, copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { chmod, copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -39,46 +39,20 @@ async function download(url, destination) {
 async function main() {
   const target = targetDetails()
   const runtimeName = target.platform === 'win32' ? 'node.exe' : 'node'
+  const windowsTarget = target.platform === 'win32'
+  const archiveName = `node-v${VERSION}-${target.platform}-${target.arch}.${windowsTarget ? 'zip' : 'tar.gz'}`
+  const archiveRoot = `node-v${VERSION}-${target.platform}-${target.arch}`
+  const baseUrl = `https://nodejs.org/dist/v${VERSION}`
+  const temporary = path.join(ROOT, '.build', `node-runtime-download-${randomUUID()}`)
+  const stagingOutput = path.join(ROOT, '.build', `tauri-runtime-staging-${randomUUID()}`)
+  const previousOutput = path.join(ROOT, '.build', `tauri-runtime-previous-${randomUUID()}`)
+  const archivePath = path.join(temporary, archiveName)
+  const sumsPath = path.join(temporary, 'SHASUMS256.txt')
+  const extractPath = path.join(temporary, 'extract')
 
-  await rm(OUTPUT, { recursive: true, force: true })
-  await mkdir(OUTPUT, { recursive: true })
-  const runtimePath = path.join(OUTPUT, runtimeName)
-
-  if (target.platform === process.platform && target.arch === process.arch) {
-    await copyFile(process.execPath, runtimePath)
-    if (target.platform !== 'win32') await chmod(runtimePath, 0o755)
-
-    const licenseCandidates = [
-      path.resolve(path.dirname(process.execPath), '..', 'LICENSE'),
-      path.resolve(path.dirname(process.execPath), '..', '..', 'LICENSE'),
-    ]
-    let copiedLicense = false
-    for (const licensePath of licenseCandidates) {
-      try {
-        await copyFile(licensePath, path.join(OUTPUT, 'NODE-LICENSE.txt'))
-        copiedLicense = true
-        break
-      } catch (error) {
-        if (error?.code !== 'ENOENT') throw error
-      }
-    }
-    if (!copiedLicense) {
-      await writeFile(path.join(OUTPUT, 'NODE-LICENSE.txt'), `Node.js ${VERSION} is distributed under the MIT license.\nhttps://github.com/nodejs/node/blob/v${VERSION}/LICENSE\n`)
-    }
-  } else {
-    if (target.platform === 'win32') {
-      throw new Error('Cross-building the Windows MCP runtime is not supported; build on a Windows runner.')
-    }
-
-    const archiveName = `node-v${VERSION}-${target.platform}-${target.arch}.tar.gz`
-    const archiveRoot = `node-v${VERSION}-${target.platform}-${target.arch}`
-    const baseUrl = `https://nodejs.org/dist/v${VERSION}`
-    const temporary = path.join(ROOT, '.build', 'node-runtime-download')
-    const archivePath = path.join(temporary, archiveName)
-    const sumsPath = path.join(temporary, 'SHASUMS256.txt')
-    const extractPath = path.join(temporary, 'extract')
-
-    await rm(temporary, { recursive: true, force: true })
+  await mkdir(path.dirname(OUTPUT), { recursive: true })
+  await mkdir(stagingOutput, { recursive: true })
+  try {
     await mkdir(extractPath, { recursive: true })
     await download(`${baseUrl}/${archiveName}`, archivePath)
     await download(`${baseUrl}/SHASUMS256.txt`, sumsPath)
@@ -89,23 +63,46 @@ async function main() {
     const actual = createHash('sha256').update(await readFile(archivePath)).digest('hex')
     if (actual !== expected) throw new Error('The downloaded Node.js runtime failed its SHA-256 check.')
 
-    const extraction = spawnSync('tar', [
-      '-xzf', archivePath,
-      '-C', extractPath,
-      '--strip-components=1',
-      `${archiveRoot}/LICENSE`,
-      `${archiveRoot}/bin/node`,
-    ], { encoding: 'utf8' })
+    const extractionArgs = windowsTarget
+      ? ['-xf', archivePath, '-C', extractPath, `${archiveRoot}/LICENSE`, `${archiveRoot}/node.exe`]
+      : ['-xzf', archivePath, '-C', extractPath, '--strip-components=1', `${archiveRoot}/LICENSE`, `${archiveRoot}/bin/node`]
+    const extraction = spawnSync('tar', extractionArgs, { encoding: 'utf8' })
     if (extraction.error || extraction.status !== 0) {
       throw extraction.error || new Error(`Could not unpack the Node.js runtime: ${extraction.stderr || 'tar failed'}`)
     }
-    await copyFile(path.join(extractPath, 'bin', 'node'), runtimePath)
-    await copyFile(path.join(extractPath, 'LICENSE'), path.join(OUTPUT, 'NODE-LICENSE.txt'))
+
+    const extractedRuntime = windowsTarget
+      ? path.join(extractPath, archiveRoot, 'node.exe')
+      : path.join(extractPath, 'bin', 'node')
+    const extractedLicense = windowsTarget
+      ? path.join(extractPath, archiveRoot, 'LICENSE')
+      : path.join(extractPath, 'LICENSE')
+    const runtimePath = path.join(stagingOutput, runtimeName)
+    await copyFile(extractedRuntime, runtimePath)
+    await copyFile(extractedLicense, path.join(stagingOutput, 'NODE-LICENSE.txt'))
+    if (!windowsTarget) await chmod(runtimePath, 0o755)
+
+    await writeFile(path.join(stagingOutput, 'NOTICE.txt'), `Bundled Node.js ${VERSION} (${target.platform}-${target.arch}) for the local MCP adapter.\nNode.js license: see NODE-LICENSE.txt.\n`)
+
+    let movedExistingOutput = false
+    try {
+      await rename(OUTPUT, previousOutput)
+      movedExistingOutput = true
+    } catch (error) {
+      if (error?.code !== 'ENOENT') throw error
+    }
+    try {
+      await rename(stagingOutput, OUTPUT)
+    } catch (error) {
+      if (movedExistingOutput) await rename(previousOutput, OUTPUT).catch(() => {})
+      throw error
+    }
+    if (movedExistingOutput) await rm(previousOutput, { recursive: true, force: true })
+  } finally {
     await rm(temporary, { recursive: true, force: true })
-    if (target.platform !== 'win32') await chmod(runtimePath, 0o755)
+    await rm(stagingOutput, { recursive: true, force: true })
   }
 
-  await writeFile(path.join(OUTPUT, 'NOTICE.txt'), `Bundled Node.js ${VERSION} (${target.platform}-${target.arch}) for the local MCP adapter.\nNode.js license: see NODE-LICENSE.txt.\n`)
   console.log(`Prepared bundled Node.js ${VERSION} for ${target.platform}-${target.arch}.`)
 }
 

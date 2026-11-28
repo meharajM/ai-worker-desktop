@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { MessageSquareText, PlugZap, Settings } from 'lucide-react'
 import { Button } from './components/primitives/Button'
 import { TextArea } from './components/input/TextArea'
 import { LegacyDataImportPanel } from './components/LegacyDataImportPanel'
 import { MemoryArchiveImportPanel } from './components/MemoryArchiveImportPanel'
+import { AgentConnectionsSettings } from './components/settings/AgentConnectionsSettings'
 import { useTauriTheme } from './hooks/useTauriTheme'
 import { DesktopBridgeError, desktopBridge, type DesktopPreferences, type ModelCatalog, type ModelImportProgress } from './desktop-bridge'
 import { HistoryError, openChatHistory, type ChatSession, type TerminalTurn } from './lib/chat-history'
 import { buildLocalChatPrompt, MAX_LOCAL_CHAT_PROMPT_LENGTH } from './lib/local-chat-context'
 
-type View = 'chat' | 'settings'
+type View = 'chat' | 'agents' | 'settings'
 type PreferencePreset = DesktopPreferences['resourcePreset']
 type ThemePreference = DesktopPreferences['theme']
 type PreferenceLoadState = 'idle' | 'loading' | 'ready' | 'error' | 'unavailable'
@@ -574,33 +576,36 @@ export function LocalApp() {
   }, [loadModelCatalog, loadPreferences, view])
 
   return (
-    <main className="flex min-h-screen bg-[var(--color-bg-dark)] text-[var(--color-text-primary)]">
-      <nav aria-label="Main navigation" className="flex w-56 shrink-0 flex-col border-r border-[var(--color-border)] p-5">
-        <h1 className="mb-8 text-lg font-semibold">AI-Worker</h1>
-        <div className="flex flex-col gap-2">
-          {(['chat', 'settings'] as const).map((item) => (
+    <main className="flex h-full min-h-0 bg-[var(--color-bg-dark)] text-[var(--color-text-primary)]">
+      <nav aria-label="Main navigation" className="flex w-52 shrink-0 flex-col border-r border-[var(--color-border)] p-4 max-[700px]:w-14 max-[700px]:items-center max-[700px]:px-2">
+        <h1 className="mb-7 px-2 text-base font-semibold tracking-tight max-[700px]:sr-only">AI-Worker</h1>
+        <div className="flex flex-col gap-1.5 max-[700px]:w-full">
+          {(['chat', 'agents', 'settings'] as const).map((item) => (
             <Button
               key={item}
               type="button"
               variant={view === item ? 'secondary' : 'ghost'}
-              className="justify-start capitalize"
+              className="justify-start gap-2.5 capitalize max-[700px]:justify-center max-[700px]:px-0"
               aria-current={view === item ? 'page' : undefined}
+              aria-label={item === 'chat' ? 'Local chat' : item === 'agents' ? 'AI agents' : 'Settings'}
+              title={item === 'chat' ? 'Local chat' : item === 'agents' ? 'AI agents' : 'Settings'}
               onClick={() => setView(item)}
             >
-              {item}
+              {item === 'chat' ? <MessageSquareText size={16} aria-hidden="true" /> : item === 'agents' ? <PlugZap size={16} aria-hidden="true" /> : <Settings size={16} aria-hidden="true" />}
+              <span className="max-[700px]:sr-only">{item === 'chat' ? 'Local chat' : item === 'agents' ? 'AI agents' : 'Settings'}</span>
             </Button>
           ))}
         </div>
         {view === 'chat' && (
           <section aria-label="Chat sessions" className="mt-6 flex min-h-0 flex-1 flex-col">
-            <div className="mb-2 flex items-center justify-between gap-2">
+            <div className="mb-2 flex items-center justify-between gap-2 max-[700px]:sr-only">
               <h2 className="text-xs font-medium text-[var(--color-text-secondary)]">Recent chats</h2>
               <Button type="button" variant="ghost" size="sm" onClick={startNewChat} disabled={!historyReady || chatBusy}>
                 New
               </Button>
             </div>
             {!historyReady && <p role="status" className="text-xs text-[var(--color-text-secondary)]">Opening local history…</p>}
-            <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
+            <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto max-[700px]:hidden">
               {sessions.map((session) => (
                 <Button
                   key={session.id}
@@ -619,7 +624,7 @@ export function LocalApp() {
             </div>
           </section>
         )}
-        <div className="mt-auto border-t border-[var(--color-border)] pt-4">
+        <div className="mt-auto border-t border-[var(--color-border)] pt-4 max-[700px]:hidden">
           <p className="mb-2 text-xs text-[var(--color-text-secondary)]">Native status</p>
           <p role="status" aria-live="polite" className="break-words text-xs text-[var(--color-text-primary)]">{status}</p>
           <Button variant="ghost" size="sm" className="mt-3" onClick={() => { void checkStatus(); void loadModelCatalog() }}>
@@ -628,14 +633,29 @@ export function LocalApp() {
         </div>
       </nav>
 
-      <section className="flex min-w-0 flex-1 flex-col">
+      <section className="flex min-h-0 min-w-0 flex-1 flex-col">
         {view === 'chat' ? (
           <>
-            <header className="border-b border-[var(--color-border)] px-8 py-5">
+            <header className="border-b border-[var(--color-border)] px-6 py-4 max-[700px]:px-4 max-[700px]:py-3">
               <h2 className="text-lg font-medium">Local chat</h2>
-              <p className="mt-1 text-sm text-[var(--color-text-secondary)]">This chat always uses on-device inference and local app storage. Recent turns are included as context for the local model. Delegated tasks stay local unless public web research is enabled in Settings and explicitly requested by the host.</p>
+              <p className="mt-1 max-w-3xl text-sm leading-5 text-[var(--color-text-secondary)] max-[700px]:text-xs">Prompts and history stay on this device. No cloud fallback.</p>
+              <label className="sr-only" htmlFor="compact-chat-session">Current chat</label>
+              <select
+                id="compact-chat-session"
+                value={activeSessionId ?? ''}
+                onChange={(event) => void selectSession(event.target.value)}
+                disabled={!historyReady || chatBusy || sessions.length === 0}
+                className="mt-3 hidden max-w-full rounded-md border border-[var(--color-border)] bg-[var(--color-bg-dark)] px-2 py-1.5 text-xs text-[var(--color-text-primary)] max-[700px]:block"
+              >
+                {sessions.length === 0 ? <option value="">No saved chats</option> : sessions.map((session) => (
+                  <option key={session.id} value={session.id}>{session.title}</option>
+                ))}
+              </select>
+              <Button type="button" variant="ghost" size="sm" className="mt-2 hidden max-[700px]:inline-flex" onClick={startNewChat} disabled={!historyReady || chatBusy}>
+                New chat
+              </Button>
             </header>
-            <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-5 overflow-y-auto p-8">
+            <div className="mx-auto flex w-full max-w-3xl min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-6 py-5 max-[700px]:px-4 max-[700px]:py-4">
               {!messages.length && (
                 <div className="my-auto">
                   <h3 className="text-xl font-semibold">Chat with your on-device model</h3>
@@ -676,7 +696,7 @@ export function LocalApp() {
               {chatBusy && <p role="status" aria-live="polite" className="text-sm text-[var(--color-text-secondary)]">Waiting for the local model… First response may take longer while the model loads.</p>}
               {chatError && <p role="alert" className="rounded-lg border border-red-500/40 p-3 text-sm text-red-300">{chatError} No cloud fallback was used.</p>}
               {chatStorageWarning && <p role="status" className="text-xs text-amber-200">{chatStorageWarning}</p>}
-              <div className="sticky bottom-0 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-dark)] p-3">
+              <div className="sticky bottom-0 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-dark)] p-3 max-[700px]:p-2">
                 <label htmlFor="local-chat-input" className="sr-only">Message the local model</label>
                 <TextArea
                   id="local-chat-input"
@@ -699,13 +719,23 @@ export function LocalApp() {
               </div>
             </div>
           </>
+        ) : view === 'agents' ? (
+          <>
+            <header className="border-b border-[var(--color-border)] px-6 py-4 max-[700px]:px-4 max-[700px]:py-3">
+              <h2 className="text-lg font-medium">AI agent connections</h2>
+              <p className="mt-1 text-sm text-[var(--color-text-secondary)]">Choose which installed agents can connect to AI-Worker.</p>
+            </header>
+            <div className="mx-auto min-h-0 w-full max-w-3xl flex-1 overflow-y-auto px-6 py-5 max-[700px]:px-4 max-[700px]:py-4">
+              <AgentConnectionsSettings />
+            </div>
+          </>
         ) : (
           <>
-            <header className="border-b border-[var(--color-border)] px-8 py-5">
+            <header className="border-b border-[var(--color-border)] px-6 py-4 max-[700px]:px-4 max-[700px]:py-3">
               <h2 className="text-lg font-medium">Settings</h2>
               <p className="mt-1 text-sm text-[var(--color-text-secondary)]">Local app setup</p>
             </header>
-            <div className="mx-auto w-full max-w-3xl p-8">
+            <div className="mx-auto min-h-0 w-full max-w-3xl flex-1 space-y-5 overflow-y-auto px-6 py-5 max-[700px]:px-4 max-[700px]:py-4">
               <section aria-labelledby="model-heading" className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6">
                 <h3 id="model-heading" className="font-semibold">On-device model setup</h3>
                 <p className="mt-2 text-sm text-[var(--color-text-secondary)]">

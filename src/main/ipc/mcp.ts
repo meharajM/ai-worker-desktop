@@ -14,6 +14,7 @@ import { externalServiceChoices, rememberExternalTools } from '../services/Exter
 
 // --- State ---
 const activeConnections = new Map<string, Client>()
+const chromeDevToolsConnections = new Set<string>()
 const inProcessPlaywrightConnections = new Set<string>()
 const inProcessMemoryConnections = new Set<string>()
 const inProcessFilesystemConnections = new Set<string>()
@@ -36,8 +37,18 @@ function isPlaywrightServer(serverConfig: { id?: string; name?: string; command?
     return idOrName.includes('playwright') || argsStr.includes('@playwright/mcp') || command === 'internal'
 }
 
+function isChromeDevToolsServer(serverConfig: { command?: string; args?: string[] }): boolean {
+    return serverConfig.command === 'npx' &&
+        (serverConfig.args || []).some(arg => arg.startsWith('chrome-devtools-mcp@')) &&
+        (serverConfig.args || []).includes('--autoConnect')
+}
+
+function hasChromeDevToolsConnection(): boolean {
+    return chromeDevToolsConnections.size > 0
+}
+
 function requiresConnectedMode(serverId: string): boolean {
-    return activeConnections.has(serverId) || inProcessPlaywrightConnections.has(serverId) ||
+    return (activeConnections.has(serverId) && !chromeDevToolsConnections.has(serverId)) || inProcessPlaywrightConnections.has(serverId) ||
         (inProcessMemoryConnections.has(serverId) && MemoryServiceFactory.getCurrentBackend() !== 'server-memory')
 }
 
@@ -76,6 +87,7 @@ function cleanupClosedConnection(serverId: string): void {
         activeConnections.delete(serverId)
     }
     McpProcessManager.getInstance().unregisterProcess(serverId)
+    chromeDevToolsConnections.delete(serverId)
 }
 
 function sanitizeArgs(args: unknown): unknown {
@@ -186,7 +198,8 @@ export function registerMcpHandlers(): void {
             const localFilesystem = type === 'stdio' && command === 'internal-filesystem' && !url
             const localMemory = type === 'stdio' && command === 'internal-memory' && !url &&
                 MemoryServiceFactory.getCurrentBackend() === 'server-memory'
-            if (getStoredPrivacyMode() !== 'connected' && !(localFilesystem || localMemory)) {
+            const localChromeDevTools = isChromeDevToolsServer(serverConfig)
+            if (getStoredPrivacyMode() !== 'connected' && !(localFilesystem || localMemory || localChromeDevTools)) {
                 throw new Error('Enable connected mode before connecting browser, custom, or remote MCP services.')
             }
             if (activeConnections.has(id)) {
@@ -277,6 +290,7 @@ export function registerMcpHandlers(): void {
             const duration = Date.now() - startTime
             logMcpOperation('info', 'MCP server connected', { operation: 'connect', serverId: id, duration })
             activeConnections.set(id, client)
+            if (isChromeDevToolsServer(serverConfig)) chromeDevToolsConnections.add(id)
             return { success: true, serverId: id }
         } catch (error: unknown) {
             const duration = Date.now() - startTime
@@ -324,7 +338,10 @@ export function registerMcpHandlers(): void {
         if (getStoredPrivacyMode() !== 'connected' && requiresConnectedMode(id)) {
             return { tools: [], error: 'Enable connected mode before using this service.' }
         }
-        if (inProcessPlaywrightConnections.has(id)) return { tools: PlaywrightService.getInstance().listTools().tools }
+        if (inProcessPlaywrightConnections.has(id)) {
+            if (hasChromeDevToolsConnection()) return { tools: [], error: 'Native Playwright tools are paused while Chrome DevTools controls the running browser.' }
+            return { tools: PlaywrightService.getInstance().listTools().tools }
+        }
         if (inProcessMemoryConnections.has(id)) return { tools: MemoryService.getInstance().listTools().tools }
         if (inProcessFilesystemConnections.has(id)) return { tools: FileSystemService.getInstance().listTools().tools }
 
@@ -348,6 +365,7 @@ export function registerMcpHandlers(): void {
         }
         // In-process calls (Simplified content return as per original)
         if (inProcessPlaywrightConnections.has(id)) {
+            if (hasChromeDevToolsConnection()) return { result: null, error: 'Native Playwright tools are paused while Chrome DevTools controls the running browser.' }
             const res = await PlaywrightService.getInstance().callTool(toolName, args)
             if (res.error) return { result: null, error: res.error }
             const textValue = typeof res.result === 'object' ? JSON.stringify(res.result) : String(res.result)

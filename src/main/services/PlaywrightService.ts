@@ -94,10 +94,12 @@ export class PlaywrightService {
 
             const page = await this.browserManager.getPage(args);
             const context: PlaywrightContext = {
-                context: this.browserManager.getContext(),
-                page: this.browserManager.getCurrentPage(),
+                context: this.browserManager.getContextForPage(page),
+                page,
                 pagesMap: this.browserManager.getPagesMap(),
                 registerPage: (p) => this.browserManager.registerPage(p),
+                createIsolatedPage: (url, sourcePage) => this.browserManager.createIsolatedPage(url, sourcePage),
+                isIsolatedContext: (browserContext) => this.browserManager.isIsolatedContext(browserContext),
                 setPage: (p) => this.browserManager.setPage(p),
                 callTool: (n, a) => this.callTool(n, a),
                 validateAndCorrectSelector: (s, t, p) => this.validateAndCorrectSelector(s, t, p || page),

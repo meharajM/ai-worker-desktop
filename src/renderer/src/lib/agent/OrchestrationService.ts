@@ -195,7 +195,7 @@ export async function executeParallelSubAgents(
                 // WHY: browserLock routes to the BROWSER_SERIAL lane (concurrency=1),
                 // and executeToolCall internally also routes through the same lane via
                 // laneManager. Wrapping causes a re-entrant deadlock.
-                const tabResult = await executeToolCall("new_tab", { url: "about:blank" });
+                const tabResult = await executeToolCall("new_tab", { url: "about:blank", _browserContextId: subAgentId });
 
                 // Extract tabId from the MCP content envelope (or raw fallback)
                 const parsedTabId = parseTabIdFromResult(tabResult);
@@ -586,7 +586,7 @@ Format as JSON:
             try {
                 // Direct call — no browserLock wrapper (avoids re-entrant deadlock).
                 // executeToolCall already routes through laneManager internally.
-                const tabResult = await executeToolCall("new_tab", { url: "about:blank" });
+                const tabResult = await executeToolCall("new_tab", { url: "about:blank", _browserContextId: `aiworker-shared-${parentAgentId}` });
                 const parsedTabId = parseTabIdFromResult(tabResult);
                 if (parsedTabId !== undefined) {
                     sharedTabId = parsedTabId;

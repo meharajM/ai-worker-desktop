@@ -31,13 +31,9 @@ export class NewTabTool extends PlaywrightTool {
     }
 
     async execute(_page: Page, args: any, context?: PlaywrightContext): Promise<ToolResult> {
-        if (!context?.context) throw new Error('No browser context');
-        const newPage = await context.context.newPage();
-        if (args.url) {
-            await newPage.goto(args.url, { waitUntil: 'domcontentloaded' });
-        }
+        if (!context) throw new Error('No browser context');
+        const { page: newPage, tabId: newTabIndex } = await context.createIsolatedPage(args.url, _page);
         context.setPage(newPage);
-        const newTabIndex = context.registerPage(newPage);
         return { result: { message: `Opened new tab${args.url ? ` at ${args.url}` : ''}`, tabId: newTabIndex } };
     }
 }
@@ -65,7 +61,7 @@ export class SwitchTabTool extends PlaywrightTool {
     async execute(_page: Page, args: any, context?: PlaywrightContext): Promise<ToolResult> {
         if (!context) throw new Error('No playwright context');
         const targetTab = context.pagesMap.get(args.index);
-        if (!targetTab) {
+        if (!targetTab || targetTab.context() !== context.context) {
             return { result: null, error: `Tab ID ${args.index} not found` };
         }
         context.setPage(targetTab);
@@ -99,7 +95,7 @@ export class CloseTabTool extends PlaywrightTool {
             : (typeof args?.index === 'number' ? args.index : undefined);
         if (requestedTabId !== undefined) {
             const requestedPage = context.pagesMap.get(requestedTabId);
-            if (!requestedPage || requestedPage.isClosed()) {
+            if (!requestedPage || requestedPage.isClosed() || requestedPage.context() !== context.context) {
                 return { result: null, error: `Tab ID ${requestedTabId} not found` };
             }
             pageToClose = requestedPage;
@@ -107,7 +103,7 @@ export class CloseTabTool extends PlaywrightTool {
         const forceCloseLastTab = args?.force === true;
 
         const openPages = context.context.pages().filter(p => !p.isClosed());
-        if (openPages.length <= 1 && !forceCloseLastTab) {
+        if (openPages.length <= 1 && !forceCloseLastTab && !context.isIsolatedContext(pageToClose.context())) {
             return { result: 'Skipped close_tab: last tab remains open' };
         }
 
@@ -141,7 +137,7 @@ export class GetTabsTool extends PlaywrightTool {
     async execute(_page: Page, _args: any, context?: PlaywrightContext): Promise<ToolResult> {
         if (!context) throw new Error('No playwright context');
         const tabList = await Promise.all(
-            Array.from(context.pagesMap.entries()).map(async ([id, p]) => ({
+            Array.from(context.pagesMap.entries()).filter(([, p]) => p.context() === context.context).map(async ([id, p]) => ({
                 index: id,
                 title: await p.title().catch(() => 'Unknown'),
                 url: p.url(),

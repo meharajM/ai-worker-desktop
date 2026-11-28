@@ -63,8 +63,16 @@ function getPersistenceKey(uid: string | null) {
 
 const DEFAULT_MCP_SERVERS = [
     {
+        name: 'chrome-devtools',
+        description: 'Connect to your running Chrome with Chrome DevTools Protocol (Chrome 144+). Enable Remote Debugging in chrome://inspect/#remote-debugging; Chrome will ask you to approve the connection. This uses the active Chrome profile.',
+        type: 'stdio',
+        command: 'npx',
+        args: ['-y', 'chrome-devtools-mcp@1.14.0', '--autoConnect', '--no-usage-statistics', '--no-performance-crux'],
+        autoConnect: false
+    },
+    {
         name: 'playwright',
-        description: 'Native Playwright Service - Browser automation (Internal)',
+        description: 'Native Playwright browser fallback. Its tools are hidden while Chrome DevTools is connected.',
         type: 'stdio',
         command: 'internal',
         args: [],
@@ -101,6 +109,18 @@ function hasDefaultServer(servers: MCPServer[], defaultServer: { name: string; c
         return servers.some(server => server.type === 'stdio' && !server.url && server.command === defaultServer.command)
     }
     return servers.some(server => server.name === defaultServer.name)
+}
+
+function isChromeDevToolsServer(server: MCPServer): boolean {
+    return server.name === 'chrome-devtools' && server.connected
+}
+
+function isInternalPlaywrightServer(server: MCPServer): boolean {
+    return server.command === 'internal' || server.command === 'internal-playwright' || server.name.toLowerCase().includes('playwright')
+}
+
+function isUnscopedChromeTool(tool: MCPTool): boolean {
+    return tool.name === 'list_pages' || tool.name === 'select_page'
 }
 
 export const useMcpStore = create<McpState>()((set, get) => ({
@@ -468,9 +488,12 @@ export const useMcpStore = create<McpState>()((set, get) => ({
 
     getAllTools: () => {
         const toolMap: Map<string, MCPTool> = new Map();
-        get().servers.forEach((server) => {
+        const servers = get().servers;
+        const chromeDevToolsConnected = servers.some(isChromeDevToolsServer);
+        servers.forEach((server) => {
             if (!server.connected) return
-            server.tools.forEach(tool => {
+            if (chromeDevToolsConnected && isInternalPlaywrightServer(server)) return
+            server.tools.filter(tool => !(isChromeDevToolsServer(server) && isUnscopedChromeTool(tool))).forEach(tool => {
                 const existing = toolMap.get(tool.name);
 
                 // If we don't have this tool yet, or if the new one has a richer schema, take it
@@ -487,7 +510,13 @@ export const useMcpStore = create<McpState>()((set, get) => ({
 
     findServerForTool: (toolName) => {
         // Tool execution only uses explicitly connected servers.
-        return get().servers.find(s =>
+        const servers = get().servers;
+        if (toolName === 'list_pages' || toolName === 'select_page') return null;
+        const chromeDevTools = servers.find(s => isChromeDevToolsServer(s) && s.tools.some(t => t.name === toolName));
+        if (chromeDevTools) return chromeDevTools;
+        const chromeDevToolsConnected = servers.some(isChromeDevToolsServer);
+        return servers.find(s =>
+            !(chromeDevToolsConnected && isInternalPlaywrightServer(s)) &&
             s.connected && s.tools.some(t => t.name === toolName)
         ) || null
     }

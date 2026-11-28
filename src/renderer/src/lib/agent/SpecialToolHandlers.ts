@@ -195,7 +195,7 @@ export class SpecialToolHandlers {
         let subAgentTabId: number | undefined;
         if (!useHeadless) {
             try {
-                const tabResult = await executeToolCall("new_tab", { url: "about:blank" });
+                const tabResult = await executeToolCall("new_tab", { url: "about:blank", _browserContextId: subAgentId });
                 const subAgentTabIdResult = parseTabIdFromResult(tabResult);
                 if (subAgentTabIdResult !== undefined) {
                     subAgentTabId = subAgentTabIdResult;

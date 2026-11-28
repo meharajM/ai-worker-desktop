@@ -194,17 +194,43 @@ export async function executeToolCall(
   args: Record<string, unknown> | null | undefined
 ): Promise<{ result: unknown; error?: string }> {
   const startTime = Date.now();
-  const safeArgs = ensureRecord(args);
+  let routedToolName = toolName;
+  let safeArgs = ensureRecord(args);
+
+  const chromeDevTools = getServers().find(server => server.name === 'chrome-devtools' && server.connected);
+  if (chromeDevTools) {
+    if (toolName === 'get_tabs' || toolName === 'list_pages' || toolName === 'select_page') {
+      return { result: null, error: 'Listing or selecting arbitrary Chrome tabs is disabled for agent sessions.' };
+    }
+    if (toolName === 'new_tab') routedToolName = 'new_page';
+    if (toolName === 'close_tab') routedToolName = 'close_page';
+    if (toolName === 'switch_tab') routedToolName = 'select_page';
+
+    safeArgs = { ...safeArgs };
+    if (routedToolName === 'new_page') {
+      safeArgs.url = typeof safeArgs.url === 'string' ? safeArgs.url : 'about:blank';
+      // Leave isolatedContext unset so pages use the attached Chrome profile
+      // and its current cookies. Each agent gets its own pageId for routing.
+    }
+    if (routedToolName === 'close_page' || routedToolName === 'select_page') {
+      const pageId = safeArgs.pageId ?? safeArgs.tabId ?? safeArgs.index;
+      if (typeof pageId === 'number') safeArgs.pageId = pageId;
+    }
+    delete safeArgs._browserContextId;
+    delete safeArgs.tabId;
+    delete safeArgs.index;
+  }
+
   const sanitizedArgs = sanitizeArgsForLogging(safeArgs);
 
-  logMcpRenderer("info", `Tool call initiated: ${toolName}`, {
+  logMcpRenderer("info", `Tool call initiated: ${routedToolName}`, {
     operation: "executeToolCall",
-    toolName,
+    toolName: routedToolName,
     args: sanitizedArgs,
     argsSize: JSON.stringify(safeArgs).length,
   });
 
-  console.log(`[MCP Renderer] Invoking Tool: ${toolName}`, sanitizedArgs);
+  console.log(`[MCP Renderer] Invoking Tool: ${routedToolName}`, sanitizedArgs);
 
   // VALIDATION: convert_to_markdown requires an absolute URI or path.
   // Accepts: file:///absolute/path, /absolute/path, C:\absolute\path
@@ -299,11 +325,11 @@ export async function executeToolCall(
   }
 
 
-  const server = findServerForTool(toolName);
+  const server = findServerForTool(routedToolName);
   if (!server) {
     // FALLBACK: Check if it's an internal WhatsApp tool
-    if (toolName.startsWith('whatsapp_')) {
-      logMcpRenderer("info", "Executing whatsapp tool via direct IPC fallback", { tool: toolName });
+    if (routedToolName.startsWith('whatsapp_')) {
+      logMcpRenderer("info", "Executing whatsapp tool via direct IPC fallback", { tool: routedToolName });
       try {
         // Automatically resolve the target number
         const targetJid = (safeArgs?.to as string) || useWhatsAppStore.getState().connectionState.phoneNumber;
@@ -311,7 +337,7 @@ export async function executeToolCall(
           return { result: null, error: "Missing 'to' parameter: Target WhatsApp number could not be resolved automatically." };
         }
 
-        if (toolName === 'whatsapp_send_media') {
+        if (routedToolName === 'whatsapp_send_media') {
           const filePath = safeArgs?.filePath as string;
           if (!filePath) return { result: null, error: "Missing 'filePath' parameter." };
           
@@ -325,7 +351,7 @@ export async function executeToolCall(
           if (result && result.error) return { result: null, error: result.error };
           return { result: "Media sent successfully." };
           
-        } else if (toolName === 'whatsapp_send_message') {
+        } else if (routedToolName === 'whatsapp_send_message') {
           const content = safeArgs?.content as string;
           if (!content) return { result: null, error: "Missing 'content' parameter." };
           
@@ -342,13 +368,13 @@ export async function executeToolCall(
     const duration = Date.now() - startTime;
     logMcpRenderer("error", "Tool not found in any connected server", {
       operation: "executeToolCall",
-      toolName,
+      toolName: routedToolName,
       duration,
     });
 
     return {
       result: null,
-      error: `Tool ${toolName} not found in any connected server`,
+      error: `Tool ${routedToolName} not found in any connected server`,
     };
   }
 
@@ -359,7 +385,7 @@ export async function executeToolCall(
   resetMcpIdleTimer(server.id, server.name);
 
   try {
-    const result = (await electron.mcp.callTool(server.id, toolName, safeArgs)) as {
+    const result = (await electron.mcp.callTool(server.id, routedToolName, safeArgs)) as {
       result: unknown;
       error?: string;
     };
@@ -390,19 +416,39 @@ export async function executeToolCall(
  */
 export function parseTabIdFromResult(toolResult: { result: unknown }): number | undefined {
   const resAny = toolResult.result as Record<string, unknown> | null | undefined;
+  const parseId = (value: unknown): number | undefined => {
+    if (!value || typeof value !== 'object') return undefined;
+    const record = value as Record<string, unknown>;
+    if (typeof record.tabId === 'number') return record.tabId;
+    if (typeof record.pageId === 'number') return record.pageId;
+    if (Array.isArray(record.pages)) {
+      const page = record.pages.find((candidate) => candidate && typeof candidate === 'object' &&
+        (typeof (candidate as Record<string, unknown>).pageId === 'number' || typeof (candidate as Record<string, unknown>).id === 'number')) as Record<string, unknown> | undefined;
+      const id = page?.pageId ?? page?.id;
+      if (typeof id === 'number') return id;
+    }
+    return undefined;
+  };
 
   // Primary path: standard MCP content envelope
   if (resAny?.content && Array.isArray(resAny.content) && (resAny.content[0] as Record<string, unknown>)?.text) {
     try {
-      const parsed = JSON.parse((resAny.content[0] as Record<string, unknown>).text as string);
-      if (typeof parsed.tabId === 'number') return parsed.tabId;
+      const text = (resAny.content[0] as Record<string, unknown>).text as string;
+      const parsed = JSON.parse(text);
+      const id = parseId(parsed);
+      if (id !== undefined) return id;
     } catch {
-      console.warn('[MCP] parseTabIdFromResult: failed to JSON-parse content[0].text:', (resAny.content[0] as Record<string, unknown>).text);
+      const text = (resAny.content[0] as Record<string, unknown>).text as string;
+      const match = text.match(/(?:pageId|tabId|Page ID)\s*[:=]\s*(\d+)/i);
+      if (match) return Number(match[1]);
     }
   }
 
   // Fallback: tool returned raw object (e.g. in tests or non-wrapped contexts)
-  if (typeof resAny?.tabId === 'number') return resAny.tabId;
+  const id = parseId(resAny);
+  if (id !== undefined) return id;
+  const structuredId = parseId((resAny?.structuredContent || resAny?.meta) as unknown);
+  if (structuredId !== undefined) return structuredId;
 
   return undefined;
 }

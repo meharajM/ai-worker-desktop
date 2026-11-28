@@ -128,17 +128,18 @@ export function TaskActivityWindow() {
   }, [])
 
   return (
-    <main className="flex h-screen flex-col bg-[var(--color-card-dark)] text-[var(--color-text-primary)]">
-      <header className="shrink-0 border-b border-[var(--color-border)] px-5 pb-3 pt-4">
-        <h1 className="text-lg font-semibold tracking-tight">Task activity</h1>
+    <main className="flex h-full min-h-0 flex-col bg-[var(--color-bg-dark)] text-[var(--color-text-primary)]">
+      <header className="shrink-0 border-b border-[var(--color-border)] px-4 pb-3 pt-4 sm:px-5">
+        <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-[var(--color-text-secondary)]">AI-Worker</p>
+        <h1 className="mt-1 text-lg font-semibold tracking-tight">Task activity</h1>
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto px-5">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 sm:px-5">
         {unavailable && <p className="py-4 text-sm" role="status">Activity unavailable. Retrying…</p>}
         {!unavailable && snapshot === null && <p className="py-4 text-sm" role="status">Loading tasks…</p>}
         {!unavailable && snapshot && snapshot.hostSessions.length > 0 && (
           <section aria-label="Connected host sessions" className="border-b border-[var(--color-border)] py-3">
-            <h2 className="text-xs font-semibold">Connected host sessions ({snapshot.hostSessions.length})</h2>
-            <ul className="mt-2 flex flex-wrap gap-2">
+            <h2 className="text-xs font-semibold">Connected hosts <span className="font-normal text-[var(--color-text-secondary)]">{snapshot.hostSessions.length}</span></h2>
+            <ul className="mt-2 flex flex-wrap gap-1.5">
               {snapshot.hostSessions.map(session => (
                 <li key={session.id} className="rounded border border-[var(--color-border)] px-2 py-1 font-mono text-[11px]">
                   {session.id.slice(0, 16)}
@@ -156,7 +157,7 @@ export function TaskActivityWindow() {
           {snapshot?.tasks.map(task => <TaskRow key={task.id} task={task} />)}
         </ul>
       </div>
-      <footer className="shrink-0 border-t border-[var(--color-border)] px-5 py-3 text-xs text-[var(--color-text-secondary)]">
+      <footer className="shrink-0 border-t border-[var(--color-border)] px-4 py-3 text-xs text-[var(--color-text-secondary)] sm:px-5">
         Tasks continue if you close this window.
       </footer>
     </main>

@@ -87,7 +87,8 @@ jobs:
           tagName: tauri-v__VERSION__
           releaseName: AI-Worker Tauri __VERSION__
           releaseBody: Platform installers for the Tauri desktop app. Download the file for your operating system and architecture, then follow the getting-started guide.
-          releaseDraft: false
+          # Keep the release private until every platform installer and manifest exist.
+          releaseDraft: true
           prerelease: true
           uploadUpdaterJson: false
           releaseAssetNamePattern: '[name]-[bundle]-[arch][setup].[ext]'
@@ -131,7 +132,7 @@ jobs:
           gh release upload $env:GITHUB_REF_NAME $env:ASSET "$env:ASSET.sha256" --clobber
 
   publish-install-manifest:
-    name: Publish installer manifest
+    name: Publish complete installer prerelease
     needs: build
     runs-on: ubuntu-22.04
     steps:
@@ -149,3 +150,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload "$GITHUB_REF_NAME" install-manifest.txt --clobber
+
+      - name: Publish complete prerelease
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease
