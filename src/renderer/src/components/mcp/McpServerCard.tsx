@@ -10,11 +10,17 @@ import {
   Loader2,
   Terminal,
   MessageSquare,
+  ExternalLink,
 } from "lucide-react";
 import type { MCPServer } from "../../stores/mcpStore";
+import { electron } from "../../lib/electron";
 import { Card, CardContent } from "../primitives/Card";
 import { StatusBadge } from "../primitives/StatusDot";
 import { Button } from "../primitives/Button";
+import { CopyButton } from "../primitives/CopyButton";
+
+const chromeRemoteDebuggingUrl = "chrome://inspect/#remote-debugging";
+const chromeSetupGuideUrl = "https://developer.chrome.com/blog/chrome-devtools-mcp-debug-your-browser-session";
 
 interface McpServerCardProps {
   server: MCPServer;
@@ -120,6 +126,9 @@ export function McpServerCard({
             ) : (
               <Power size={18} />
             )}
+            {server.name === 'chrome-devtools' && (
+              <span>{isConnecting ? 'Connecting…' : server.connected ? 'Disconnect' : 'Connect'}</span>
+            )}
           </Button>
 
           {showManagementActions && <Button
@@ -133,6 +142,31 @@ export function McpServerCard({
           </Button>}
         </div>
       </div>
+
+      {server.name === 'chrome-devtools' && !server.connected && (
+        <div className="mx-4 mb-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-input-bg)] p-3">
+          <p className="text-xs font-medium text-[var(--color-text-primary)]">One-time Chrome setup (Chrome 144+)</p>
+          <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+            Copy the settings address below into Chrome’s address bar and turn on remote debugging. Then connect here and approve Chrome’s prompt.
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <CopyButton
+              content={chromeRemoteDebuggingUrl}
+              label="Copy Chrome settings address"
+              className="rounded-lg border border-[var(--color-border)] px-3 py-2 text-xs text-[var(--color-text-primary)] hover:bg-[var(--color-surface-hover)]"
+            />
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => { void electron.openExternal(chromeSetupGuideUrl).catch(error => console.error('Could not open Chrome setup guide:', error)) }}
+              aria-label="Open Chrome DevTools setup guide"
+            >
+              <ExternalLink size={14} />
+              Chrome setup guide
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Details & Error Message */}
       {(isExpanded || server.error) && (

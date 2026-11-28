@@ -116,6 +116,12 @@ async function main() {
     await appWindow.locator('button[title="MCP Connections"]').click()
     await appWindow.getByText('Connect Chrome DevTools to use your running browser with the on-device model.', { exact: false }).waitFor({ state: 'visible', timeout: 10000 })
     await appWindow.getByText('Connect to your running Chrome browser', { exact: true }).waitFor({ state: 'visible', timeout: 10000 })
+    await appWindow.getByText('One-time Chrome setup (Chrome 144+)', { exact: true }).waitFor({ state: 'visible', timeout: 10000 })
+    await appWindow.getByText('Copy Chrome settings address', { exact: true }).waitFor({ state: 'visible', timeout: 10000 })
+    await appWindow.getByText('Chrome setup guide', { exact: true }).waitFor({ state: 'visible', timeout: 10000 })
+    await appWindow.getByRole('button', { name: 'Connect to Chrome DevTools' }).waitFor({ state: 'visible', timeout: 10000 })
+    await appWindow.getByText('Copy Chrome settings address', { exact: true }).click()
+    await appWindow.getByText('Copied!', { exact: true }).waitFor({ state: 'visible', timeout: 5000 })
     await appWindow.evaluate(() => window.electron.store.set('privacyMode', 'connected'))
 
     const serverId = 'chrome-devtools-e2e'
