@@ -55,6 +55,28 @@ async function main() {
         assert.match(connectionsHtml, /data-server="chrome-devtools" data-management="false"/)
         assert.doesNotMatch(connectionsHtml, /data-server="remote memory"/)
         assert.doesNotMatch(connectionsHtml, /data-server="(custom|playwright)"/)
+
+        const appHandlers = new Map()
+        const chromeLaunches = []
+        const { registerAppHandlers } = load('src/main/ipc/app.ts', {
+            electron: { app: {}, shell: { openExternal: async () => {} }, dialog: {} },
+            './trustedIpc': {
+                ipcMain: { handle: (channel, handler) => appHandlers.set(channel, handler) },
+                safeExternalUrl: url => url,
+            },
+            'node:child_process': {
+                execFile: (command, args, _options, callback) => {
+                    chromeLaunches.push({ command, args })
+                    callback(null)
+                },
+            },
+        }, { ...process, platform: 'darwin' })
+        registerAppHandlers()
+        await appHandlers.get('chrome:open-remote-debugging-settings')({})
+        assert.equal(JSON.stringify(chromeLaunches), JSON.stringify([{
+            command: 'open', args: ['-a', 'Google Chrome', 'chrome://inspect/#remote-debugging'],
+        }]))
+
         uiPrivacyMode = 'connected'
         const connectedHtml = renderConnections()
         assert.match(connectedHtml, /data-server="custom" data-management="true"/)

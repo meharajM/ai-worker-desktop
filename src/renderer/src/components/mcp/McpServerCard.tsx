@@ -52,6 +52,8 @@ export function McpServerCard({
   onRemove,
   onTroubleshoot,
 }: McpServerCardProps) {
+  const [chromeSettingsError, setChromeSettingsError] = React.useState<string | null>(null);
+
   return (
     <Card 
       variant="elevated" 
@@ -147,12 +149,28 @@ export function McpServerCard({
         <div className="mx-4 mb-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-input-bg)] p-3">
           <p className="text-xs font-medium text-[var(--color-text-primary)]">One-time Chrome setup (Chrome 144+)</p>
           <p className="mt-1 text-xs text-[var(--color-text-muted)]">
-            Copy the settings address below into Chrome’s address bar and turn on remote debugging. Then connect here and approve Chrome’s prompt.
+            1. Open Chrome settings and turn on “Allow remote debugging for this browser instance”. 2. Return here, click Connect, and approve Chrome’s prompt.
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={async () => {
+                setChromeSettingsError(null);
+                try {
+                  await window.electron?.chrome.openRemoteDebuggingSettings();
+                } catch (error) {
+                  setChromeSettingsError(error instanceof Error ? error.message : 'Could not open Chrome settings. Use the copy button instead.');
+                }
+              }}
+              aria-label="Open Chrome remote debugging settings"
+            >
+              <ExternalLink size={14} />
+              Open Chrome settings
+            </Button>
             <CopyButton
               content={chromeRemoteDebuggingUrl}
-              label="Copy Chrome settings address"
+              label="Copy settings address"
               className="rounded-lg border border-[var(--color-border)] px-3 py-2 text-xs text-[var(--color-text-primary)] hover:bg-[var(--color-surface-hover)]"
             />
             <Button
@@ -165,6 +183,7 @@ export function McpServerCard({
               Chrome setup guide
             </Button>
           </div>
+          {chromeSettingsError && <p className="mt-2 text-xs text-[var(--color-error)]" role="alert">{chromeSettingsError}</p>}
         </div>
       )}
 
