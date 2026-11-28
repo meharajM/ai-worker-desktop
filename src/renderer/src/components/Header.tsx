@@ -21,7 +21,7 @@ export function Header({ status }: HeaderProps) {
     const isWhatsAppConnected = connectionState.status === 'connected'
 
     return (
-        <header className="h-[var(--space-12)] flex items-center justify-between px-[var(--space-4)] border-b border-[var(--color-border)] flex-shrink-0">
+        <header className="min-h-[var(--space-12)] flex items-center justify-between gap-2 px-3 sm:px-[var(--space-4)] border-b border-[var(--color-border)] flex-shrink-0">
             <div className="flex items-center gap-4">
                 {/* User Auth Section */}
                 {FEATURE_FLAGS.AUTH_ENABLED && connectedMode && (
@@ -60,7 +60,7 @@ export function Header({ status }: HeaderProps) {
                 )}
             </div>
 
-            <div className="text-[10px] uppercase tracking-widest text-[var(--color-text-dim)] flex items-center gap-2">
+            <div className="text-[10px] uppercase tracking-widest text-[var(--color-text-dim)] flex items-center gap-2 min-w-0">
                 <StatusDot variant={status.available ? 'success' : 'warning'} size="sm" animated={status.available} />
                 <span className="hidden sm:inline">{connectedMode ? 'connected mode' : 'local-only'}</span>
 
@@ -82,10 +82,10 @@ export function Header({ status }: HeaderProps) {
             </div>
 
             {/* LLM Status */}
-            <div className={`flex items-center gap-1.5 text-[10px] font-[var(--font-weight-medium)] ${status.available ? 'text-[var(--color-success)]' : 'text-[var(--color-warning)]'
+            <div className={`flex items-center gap-1.5 text-[10px] font-[var(--font-weight-medium)] min-w-0 ${status.available ? 'text-[var(--color-success)]' : 'text-[var(--color-warning)]'
                 }`}>
-                {status.available ? <Wifi size={12} /> : <WifiOff size={12} />}
-                <span className="uppercase tracking-wide">
+                <span className="hidden min-[420px]:inline-flex">{status.available ? <Wifi size={12} /> : <WifiOff size={12} />}</span>
+                <span className="truncate uppercase tracking-wide">
                     {status.available ? (status.provider || 'Ready') : (connectedMode ? 'No LLM' : 'Local model setup needed')}
                 </span>
             </div>

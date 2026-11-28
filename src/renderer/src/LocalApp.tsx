@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { MessageSquareText, PlugZap, Settings } from 'lucide-react'
+import { Bot, Cpu, MessageSquareText, PlugZap, Settings, UserRound } from 'lucide-react'
 import { Button } from './components/primitives/Button'
 import { TextArea } from './components/input/TextArea'
 import { LegacyDataImportPanel } from './components/LegacyDataImportPanel'
@@ -577,42 +577,45 @@ export function LocalApp() {
 
   return (
     <main className="flex h-full min-h-0 bg-[var(--color-bg-dark)] text-[var(--color-text-primary)]">
-      <nav aria-label="Main navigation" className="flex w-52 shrink-0 flex-col border-r border-[var(--color-border)] p-4 max-[700px]:w-14 max-[700px]:items-center max-[700px]:px-2">
-        <h1 className="mb-7 px-2 text-base font-semibold tracking-tight max-[700px]:sr-only">AI-Worker</h1>
-        <div className="flex flex-col gap-1.5 max-[700px]:w-full">
+      <nav aria-label="Main navigation" className="flex w-60 shrink-0 flex-col bg-[var(--color-card-dark)] px-3 py-4 max-[760px]:w-14 max-[760px]:items-center max-[760px]:px-2">
+        <h1 className="mb-5 flex items-center gap-3 px-2 text-sm font-semibold tracking-tight max-[760px]:justify-center max-[760px]:px-0">
+          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--color-primary-bg)] text-[var(--color-primary)]"><Bot size={17} aria-hidden="true" /></span>
+          <span className="max-[760px]:sr-only">AI-Worker</span>
+        </h1>
+        <div className="flex flex-col gap-1.5 max-[760px]:w-full">
           {(['chat', 'agents', 'settings'] as const).map((item) => (
             <Button
               key={item}
               type="button"
               variant={view === item ? 'secondary' : 'ghost'}
-              className="justify-start gap-2.5 capitalize max-[700px]:justify-center max-[700px]:px-0"
+              className="justify-start gap-2.5 capitalize max-[760px]:justify-center max-[760px]:px-0"
               aria-current={view === item ? 'page' : undefined}
               aria-label={item === 'chat' ? 'Local chat' : item === 'agents' ? 'AI agents' : 'Settings'}
               title={item === 'chat' ? 'Local chat' : item === 'agents' ? 'AI agents' : 'Settings'}
               onClick={() => setView(item)}
             >
               {item === 'chat' ? <MessageSquareText size={16} aria-hidden="true" /> : item === 'agents' ? <PlugZap size={16} aria-hidden="true" /> : <Settings size={16} aria-hidden="true" />}
-              <span className="max-[700px]:sr-only">{item === 'chat' ? 'Local chat' : item === 'agents' ? 'AI agents' : 'Settings'}</span>
+              <span className="max-[760px]:sr-only">{item === 'chat' ? 'Local chat' : item === 'agents' ? 'AI agents' : 'Settings'}</span>
             </Button>
           ))}
         </div>
         {view === 'chat' && (
           <section aria-label="Chat sessions" className="mt-6 flex min-h-0 flex-1 flex-col">
-            <div className="mb-2 flex items-center justify-between gap-2 max-[700px]:sr-only">
-              <h2 className="text-xs font-medium text-[var(--color-text-secondary)]">Recent chats</h2>
+            <div className="mb-2 flex items-center justify-between gap-2 px-2 max-[760px]:sr-only">
+              <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Recent chats</h2>
               <Button type="button" variant="ghost" size="sm" onClick={startNewChat} disabled={!historyReady || chatBusy}>
                 New
               </Button>
             </div>
-            {!historyReady && <p role="status" className="text-xs text-[var(--color-text-secondary)]">Opening local history…</p>}
-            <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto max-[700px]:hidden">
+            {!historyReady && <p role="status" className="px-2 text-xs text-[var(--color-text-secondary)] max-[760px]:hidden">Opening local history…</p>}
+            <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto max-[760px]:hidden">
               {sessions.map((session) => (
                 <Button
                   key={session.id}
                   type="button"
                   variant={session.id === activeSessionId ? 'secondary' : 'ghost'}
                   size="sm"
-                  className="justify-start truncate text-left"
+                  className="justify-start truncate rounded-md text-left"
                   title={session.title}
                   onClick={() => void selectSession(session.id)}
                   disabled={!historyReady || chatBusy}
@@ -624,11 +627,16 @@ export function LocalApp() {
             </div>
           </section>
         )}
-        <div className="mt-auto border-t border-[var(--color-border)] pt-4 max-[700px]:hidden">
-          <p className="mb-2 text-xs text-[var(--color-text-secondary)]">Native status</p>
-          <p role="status" aria-live="polite" className="break-words text-xs text-[var(--color-text-primary)]">{status}</p>
-          <Button variant="ghost" size="sm" className="mt-3" onClick={() => { void checkStatus(); void loadModelCatalog() }}>
-            Check again
+        <div className="mt-auto border-t border-[var(--color-border)] pt-3 max-[760px]:hidden">
+          <div className="flex items-start gap-2 px-2 py-1">
+            <span className={`mt-1.5 size-2 shrink-0 rounded-full ${status.includes('ready') ? 'bg-[var(--color-success)]' : 'bg-[var(--color-warning)]'}`} />
+            <div className="min-w-0">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Device</p>
+              <p role="status" aria-live="polite" className="mt-1 break-words text-xs text-[var(--color-text-secondary)]">{status}</p>
+            </div>
+          </div>
+          <Button variant="ghost" size="sm" className="mt-2 w-full justify-start" onClick={() => { void checkStatus(); void loadModelCatalog() }}>
+            Check device
           </Button>
         </div>
       </nav>
@@ -636,118 +644,131 @@ export function LocalApp() {
       <section className="flex min-h-0 min-w-0 flex-1 flex-col">
         {view === 'chat' ? (
           <>
-            <header className="border-b border-[var(--color-border)] px-6 py-4 max-[700px]:px-4 max-[700px]:py-3">
-              <h2 className="text-lg font-medium">Local chat</h2>
-              <p className="mt-1 max-w-3xl text-sm leading-5 text-[var(--color-text-secondary)] max-[700px]:text-xs">Prompts and history stay on this device. No cloud fallback.</p>
-              <label className="sr-only" htmlFor="compact-chat-session">Current chat</label>
-              <select
-                id="compact-chat-session"
-                value={activeSessionId ?? ''}
-                onChange={(event) => void selectSession(event.target.value)}
-                disabled={!historyReady || chatBusy || sessions.length === 0}
-                className="mt-3 hidden max-w-full rounded-md border border-[var(--color-border)] bg-[var(--color-bg-dark)] px-2 py-1.5 text-xs text-[var(--color-text-primary)] max-[700px]:block"
-              >
-                {sessions.length === 0 ? <option value="">No saved chats</option> : sessions.map((session) => (
-                  <option key={session.id} value={session.id}>{session.title}</option>
-                ))}
-              </select>
-              <Button type="button" variant="ghost" size="sm" className="mt-2 hidden max-[700px]:inline-flex" onClick={startNewChat} disabled={!historyReady || chatBusy}>
-                New chat
-              </Button>
-            </header>
-            <div className="mx-auto flex w-full max-w-3xl min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-6 py-5 max-[700px]:px-4 max-[700px]:py-4">
-              {!messages.length && (
-                <div className="my-auto">
-                  <h3 className="text-xl font-semibold">Chat with your on-device model</h3>
-                  <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
-                    AI-Worker sends prompts to an installed local model only. It never switches to a cloud model when local inference is unavailable.
-                  </p>
-                </div>
-              )}
-              {!historyReady && (
-                <p role="status" aria-live="polite" className="text-sm text-[var(--color-text-secondary)]">
-                  Opening local chat history. Sending stays disabled until saved history is ready.
+            <header className="flex shrink-0 items-center justify-between gap-4 border-b border-[var(--color-border)] px-7 py-4 max-[760px]:px-4 max-[760px]:py-3">
+              <div className="min-w-0">
+                <h2 className="text-base font-semibold tracking-tight">Local chat</h2>
+                <p className="mt-1 flex items-center gap-2 text-xs text-[var(--color-text-secondary)]">
+                  <span className={`size-1.5 rounded-full ${modelCatalog?.selectedModel ? 'bg-[var(--color-success)]' : 'bg-[var(--color-warning)]'}`} />
+                  {modelCatalog?.selectedModel ? `On this device · ${modelCatalog.selectedModel}` : 'Private by default · no cloud fallback'}
                 </p>
-              )}
-              {modelSetupState === 'installing' && (
-                <div role="status" aria-live="polite" className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
-                  <p className="text-sm">{modelProgress?.message ?? 'Preparing the recommended local model…'}</p>
-                  <p className="mt-1 text-xs text-[var(--color-text-secondary)]">The download can take a while. Other app operations remain available.</p>
-                  <progress className="mt-3 w-full" aria-label="Local model download" />
-                  {modelOperation === 'install' && modelRequestId && (
-                    <Button type="button" variant="ghost" size="sm" className="mt-2" onClick={() => void cancelModelOperation()}>Cancel setup</Button>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <label className="sr-only" htmlFor="compact-chat-session">Current chat</label>
+                <select
+                  id="compact-chat-session"
+                  value={activeSessionId ?? ''}
+                  onChange={(event) => void selectSession(event.target.value)}
+                  disabled={!historyReady || chatBusy || sessions.length === 0}
+                  className="hidden max-w-44 rounded-lg border border-[var(--color-border)] bg-[var(--color-card-dark)] px-2.5 py-2 text-xs text-[var(--color-text-primary)] max-[760px]:block"
+                >
+                  {sessions.length === 0 ? <option value="">No saved chats</option> : sessions.map((session) => (
+                    <option key={session.id} value={session.id}>{session.title}</option>
+                  ))}
+                </select>
+                <Button type="button" variant="secondary" size="sm" onClick={startNewChat} disabled={!historyReady || chatBusy}>
+                  <span className="max-[760px]:hidden">New chat</span><span className="hidden max-[760px]:inline">New</span>
+                </Button>
+              </div>
+            </header>
+            <div className="flex min-h-0 flex-1 flex-col">
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-6 max-[760px]:px-4 max-[760px]:py-4" role="log" aria-label="Local chat messages" aria-live="polite">
+                <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-7">
+                  {!messages.length && (
+                    <div className="my-auto max-w-xl py-12 max-[760px]:py-6">
+                      <span className="mb-5 grid size-11 place-items-center rounded-xl bg-[var(--color-primary-bg)] text-[var(--color-primary)]"><Cpu size={22} aria-hidden="true" /></span>
+                      <h3 className="text-2xl font-semibold tracking-tight">A private place to think.</h3>
+                      <p className="mt-3 max-w-lg text-sm leading-6 text-[var(--color-text-secondary)]">Ask your local model a question or work through an idea. Prompts and chat history stay on this device, with no cloud fallback.</p>
+                      {!modelCatalog?.selectedModel && <Button type="button" variant="secondary" size="sm" className="mt-5" onClick={() => setView('settings')}>Set up a local model</Button>}
+                    </div>
                   )}
-                </div>
-              )}
-              {modelCatalog && !modelCatalog.selectedModel && modelSetupState !== 'installing' && (
-                <div role="status" className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
-                  <p className="text-sm">No on-device model is ready yet. Open Settings to check compatibility and choose an install.</p>
-                  <p className="mt-1 text-xs text-[var(--color-text-secondary)]">Model downloads use the internet only after you select Install. Prompts still use local inference and never fall back to cloud.</p>
-                  <Button type="button" variant="secondary" size="sm" className="mt-3" onClick={() => setView('settings')}>Set up local model</Button>
-                </div>
-              )}
-              {messages.map((message) => (
-                <article key={message.id} className={`rounded-xl border border-[var(--color-border)] p-4 text-sm ${message.role === 'user' ? 'ml-8 bg-[var(--color-surface)]' : 'mr-8'}`}>
-                  <p className="mb-2 text-xs text-[var(--color-text-secondary)]">{message.role === 'user' ? 'You' : `AI-Worker · ${message.provider ?? 'local'}`}</p>
-                  <p className="whitespace-pre-wrap break-words">{message.content}</p>
-                  {message.role === 'assistant' && message.model && <p className="mt-3 text-xs text-[var(--color-text-secondary)]">On-device model: {message.model}</p>}
-                </article>
-              ))}
-              {chatBusy && <p role="status" aria-live="polite" className="text-sm text-[var(--color-text-secondary)]">Waiting for the local model… First response may take longer while the model loads.</p>}
-              {chatError && <p role="alert" className="rounded-lg border border-red-500/40 p-3 text-sm text-red-300">{chatError} No cloud fallback was used.</p>}
-              {chatStorageWarning && <p role="status" className="text-xs text-amber-200">{chatStorageWarning}</p>}
-              <div className="sticky bottom-0 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-dark)] p-3 max-[700px]:p-2">
-                <label htmlFor="local-chat-input" className="sr-only">Message the local model</label>
-                <TextArea
-                  id="local-chat-input"
-                  value={text}
-                  onChange={(event) => setText(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                      event.preventDefault()
-                      void sendChat()
-                    }
-                  }}
-                  placeholder="Message your local model… (Enter sends, Shift+Enter adds a line)"
-                  disabled={chatBusy || !historyReady}
-                />
-                <div className="flex justify-end pt-2">
-                  <Button type="button" size="sm" variant="secondary" onClick={() => void sendChat()} disabled={!text.trim() || chatBusy || !historyReady || !desktopBridge.isAvailable() || !modelCatalog?.selectedModel}>
-                    {chatBusy ? 'Thinking…' : 'Send locally'}
-                  </Button>
+                  {!historyReady && <p role="status" aria-live="polite" className="text-sm text-[var(--color-text-secondary)]">Opening local history…</p>}
+                  {modelSetupState === 'installing' && (
+                    <div role="status" aria-live="polite" className="rounded-xl border border-[var(--color-border)] bg-[var(--color-card-dark)] p-4">
+                      <p className="text-sm font-medium">{modelProgress?.message ?? 'Preparing the recommended local model…'}</p>
+                      <p className="mt-1 text-xs text-[var(--color-text-secondary)]">The download can take a while. Other app operations remain available.</p>
+                      <progress className="mt-3 w-full" aria-label="Local model download" />
+                      {modelOperation === 'install' && modelRequestId && <Button type="button" variant="ghost" size="sm" className="mt-2" onClick={() => void cancelModelOperation()}>Cancel setup</Button>}
+                    </div>
+                  )}
+                  {modelCatalog && !modelCatalog.selectedModel && modelSetupState !== 'installing' && (
+                    <div role="status" className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-card-dark)] p-4">
+                      <div><p className="text-sm font-medium">No local model is ready</p><p className="mt-1 text-xs text-[var(--color-text-secondary)]">Downloads start only after you choose Install.</p></div>
+                      <Button type="button" variant="secondary" size="sm" onClick={() => setView('settings')}>Choose a model</Button>
+                    </div>
+                  )}
+                  {messages.map((message) => (
+                    <article key={message.id} className="flex min-w-0 gap-3 text-sm">
+                      <span className={`mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg ${message.role === 'user' ? 'bg-[var(--color-surface)] text-[var(--color-text-secondary)]' : 'bg-[var(--color-primary-bg)] text-[var(--color-primary)]'}`}>
+                        {message.role === 'user' ? <UserRound size={15} aria-hidden="true" /> : <Bot size={15} aria-hidden="true" />}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="mb-1 text-xs font-semibold text-[var(--color-text-secondary)]">{message.role === 'user' ? 'You' : `AI-Worker · ${message.provider ?? 'local'}`}</p>
+                        <p className="whitespace-pre-wrap break-words leading-6">{message.content}</p>
+                        {message.role === 'assistant' && message.model && <p className="mt-2 text-[11px] text-[var(--color-text-muted)]">Model · {message.model}</p>}
+                      </div>
+                    </article>
+                  ))}
+                  {chatBusy && <p role="status" aria-live="polite" className="text-sm text-[var(--color-text-secondary)]">Waiting for the local model…</p>}
+                  {chatError && <p role="alert" className="rounded-lg border border-red-500/40 bg-[var(--color-error-bg)] p-3 text-sm text-[var(--color-text-primary)]">{chatError} No cloud fallback was used.</p>}
+                  {chatStorageWarning && <p role="status" className="text-xs text-[var(--color-warning)]">{chatStorageWarning}</p>}
                 </div>
               </div>
+              <footer className="shrink-0 border-t border-[var(--color-border)] bg-[var(--color-card-dark)] px-6 py-4 max-[760px]:px-3 max-[760px]:py-3">
+                <div className="mx-auto w-full max-w-3xl rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-dark)] p-2.5 focus-within:border-[var(--color-primary)]">
+                  <label htmlFor="local-chat-input" className="sr-only">Message the local model</label>
+                  <TextArea
+                    id="local-chat-input"
+                    value={text}
+                    onChange={(event) => setText(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                        event.preventDefault()
+                        void sendChat()
+                      }
+                    }}
+                    placeholder="Message your local model…"
+                    disabled={chatBusy || !historyReady}
+                  />
+                  <div className="flex items-center justify-between gap-3 px-1 pt-1">
+                    <p className="text-[10px] text-[var(--color-text-muted)]">Enter to send · Shift + Enter for a new line</p>
+                    <Button type="button" size="sm" onClick={() => void sendChat()} disabled={!text.trim() || chatBusy || !historyReady || !desktopBridge.isAvailable() || !modelCatalog?.selectedModel}>
+                      {chatBusy ? 'Thinking…' : 'Send'}
+                    </Button>
+                  </div>
+                </div>
+              </footer>
             </div>
           </>
         ) : view === 'agents' ? (
           <>
-            <header className="border-b border-[var(--color-border)] px-6 py-4 max-[700px]:px-4 max-[700px]:py-3">
+            <header className="border-b border-[var(--color-border)] px-6 py-4 max-[760px]:px-4 max-[760px]:py-3">
               <h2 className="text-lg font-medium">AI agent connections</h2>
               <p className="mt-1 text-sm text-[var(--color-text-secondary)]">Choose which installed agents can connect to AI-Worker.</p>
             </header>
-            <div className="mx-auto min-h-0 w-full max-w-3xl flex-1 overflow-y-auto px-6 py-5 max-[700px]:px-4 max-[700px]:py-4">
+            <div className="mx-auto min-h-0 w-full max-w-3xl flex-1 overflow-y-auto px-6 py-5 max-[760px]:px-4 max-[760px]:py-4">
               <AgentConnectionsSettings />
             </div>
           </>
         ) : (
           <>
-            <header className="border-b border-[var(--color-border)] px-6 py-4 max-[700px]:px-4 max-[700px]:py-3">
+            <header className="border-b border-[var(--color-border)] px-6 py-4 max-[760px]:px-4 max-[760px]:py-3">
               <h2 className="text-lg font-medium">Settings</h2>
               <p className="mt-1 text-sm text-[var(--color-text-secondary)]">Local app setup</p>
             </header>
-            <div className="mx-auto min-h-0 w-full max-w-3xl flex-1 space-y-5 overflow-y-auto px-6 py-5 max-[700px]:px-4 max-[700px]:py-4">
-              <section aria-labelledby="model-heading" className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6">
-                <h3 id="model-heading" className="font-semibold">On-device model setup</h3>
+            <div className="mx-auto min-h-0 w-full max-w-3xl flex-1 overflow-y-auto px-7 py-3 max-[760px]:px-4">
+              <section aria-labelledby="model-heading" className="border-b border-[var(--color-border)] py-6">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--color-primary)]">Device and inference</p>
+                <h3 id="model-heading" className="mt-2 text-lg font-semibold tracking-tight">On-device model</h3>
                 <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
-                  Hardware checks run locally. Ollama downloads model files only after you choose Install; inference stays on this device.
+                  Hardware checks stay local. A model downloads only after you choose Install; inference stays on this device.
                 </p>
                 {modelCatalog && (
                   <>
-                    <dl className="mt-4 grid gap-3 rounded-lg border border-[var(--color-border)] p-4 text-xs sm:grid-cols-2">
-                      <div><dt className="text-[var(--color-text-secondary)]">System</dt><dd>{modelCatalog.system.operatingSystem} · {modelCatalog.system.architecture}</dd></div>
-                      <div><dt className="text-[var(--color-text-secondary)]">CPU</dt><dd>{modelCatalog.system.logicalCpuCount} logical cores</dd></div>
-                      <div><dt className="text-[var(--color-text-secondary)]">Memory</dt><dd>{formatBytes(modelCatalog.system.totalMemoryBytes)} total · {formatBytes(modelCatalog.system.availableMemoryBytes)} currently available</dd></div>
-                      <div><dt className="text-[var(--color-text-secondary)]">Estimated model storage</dt><dd>{modelCatalog.system.availableModelDiskBytes === null ? 'Free space unavailable' : `${formatBytes(modelCatalog.system.availableModelDiskBytes)} free`}</dd></div>
+                    <dl className="mt-5 grid gap-x-8 gap-y-4 text-xs min-[761px]:grid-cols-2">
+                      <div><dt className="text-[var(--color-text-muted)]">System</dt><dd className="mt-1">{modelCatalog.system.operatingSystem} · {modelCatalog.system.architecture}</dd></div>
+                      <div><dt className="text-[var(--color-text-muted)]">Processor</dt><dd className="mt-1">{modelCatalog.system.logicalCpuCount} logical cores</dd></div>
+                      <div><dt className="text-[var(--color-text-muted)]">Memory</dt><dd className="mt-1">{formatBytes(modelCatalog.system.totalMemoryBytes)} total · {formatBytes(modelCatalog.system.availableMemoryBytes)} available</dd></div>
+                      <div><dt className="text-[var(--color-text-muted)]">Model storage</dt><dd className="mt-1">{modelCatalog.system.availableModelDiskBytes === null ? 'Free space unavailable' : `${formatBytes(modelCatalog.system.availableModelDiskBytes)} free`}</dd></div>
                     </dl>
                     {!modelCatalog.ollamaAvailable && (
                       <p role="status" className="mt-4 text-sm text-[var(--color-text-secondary)]">
@@ -763,8 +784,8 @@ export function LocalApp() {
                       </p>
                     )}
                     {!modelCatalog.selectedModel && modelCatalog.recommendedModel && (
-                      <div className="mt-4 rounded-lg border border-[var(--color-border)] p-4">
-                        <h4 className="font-medium">Recommended: {modelCatalog.recommendedModel.name}</h4>
+                      <div className="mt-5 rounded-xl bg-[var(--color-card-dark)] p-4">
+                        <h4 className="font-medium">Recommended for this device: {modelCatalog.recommendedModel.name}</h4>
                         <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
                           {modelCatalog.recommendedModel.ollamaName} · {formatBytes(modelCatalog.recommendedModel.minimumMemoryBytes)} total memory · about {formatBytes(modelCatalog.recommendedModel.estimatedSizeBytes)} download · {formatBytes(modelCatalog.recommendedModel.diskRequiredBytes)} storage allowance.
                         </p>
@@ -809,7 +830,7 @@ export function LocalApp() {
                   <div className="mt-4 rounded-lg border border-amber-500/40 bg-amber-500/5 p-4">
                     <h4 className="font-medium">{modelCatalog.developerCandidate.name}</h4>
                     <p className="mt-1 text-sm text-amber-200">{modelCatalog.developerCandidate.status}</p>
-                    <dl className="mt-4 grid gap-3 text-xs sm:grid-cols-2">
+                    <dl className="mt-4 grid gap-3 text-xs min-[761px]:grid-cols-2">
                       <div><dt className="text-[var(--color-text-secondary)]">License</dt><dd>{modelCatalog.developerCandidate.license}</dd></div>
                       <div><dt className="text-[var(--color-text-secondary)]">Artifact size</dt><dd>{modelCatalog.developerCandidate.artifactSize.toLocaleString()} bytes</dd></div>
                       <div className="sm:col-span-2"><dt className="text-[var(--color-text-secondary)]">Source (pinned revision)</dt><dd className="break-all">{modelCatalog.developerCandidate.source}</dd></div>
@@ -834,8 +855,9 @@ export function LocalApp() {
                   </div>
                 )}
               </section>
-              <section aria-labelledby="preferences-heading" aria-busy={preferenceLoadState === 'loading' || saving} className="mt-5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6">
-                <h3 id="preferences-heading" className="font-semibold">App and privacy preferences</h3>
+              <section aria-labelledby="preferences-heading" aria-busy={preferenceLoadState === 'loading' || saving} className="py-6">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--color-primary)]">Preferences</p>
+                <h3 id="preferences-heading" className="mt-2 text-lg font-semibold tracking-tight">Privacy and resources</h3>
                 <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
                   Local-only is the default. On-device inference never falls back to a cloud model. Public web research is separate and remains off until enabled here; a host must also explicitly request web access for a task.
                 </p>
@@ -846,7 +868,7 @@ export function LocalApp() {
                   <p role="status" className="mt-4 text-sm text-[var(--color-text-secondary)]">Loading preferences…</p>
                 )}
                 {preferenceLoadState === 'error' && (
-                  <div className="mt-4">
+                  <div className="mt-5 grid gap-x-5 gap-y-4 min-[761px]:grid-cols-2">
                     <p role="alert" className="text-sm text-[var(--color-text-secondary)]">{preferenceError}</p>
                     <Button type="button" variant="secondary" className="mt-3" onClick={() => void loadPreferences()}>Retry</Button>
                   </div>
@@ -865,7 +887,7 @@ export function LocalApp() {
                       <option value="light">Light</option>
                       <option value="system">Match device</option>
                     </select>
-                    <label htmlFor="resource-preset" className="mt-4 block text-sm font-medium">Resource preference</label>
+                    <label htmlFor="resource-preset" className="block text-sm font-medium">Resource preference</label>
                     <select
                       id="resource-preset"
                       value={selectedPreset}
@@ -876,7 +898,7 @@ export function LocalApp() {
                       <option value="lowImpact">Low impact</option>
                       <option value="balanced">Balanced</option>
                     </select>
-                    <label className="mt-5 flex items-start gap-3 rounded-lg border border-[var(--color-border)] p-4">
+                    <label className="flex items-start gap-3 rounded-xl bg-[var(--color-card-dark)] p-4 sm:col-span-2">
                       <input
                         id="allow-online-research"
                         type="checkbox"
@@ -887,10 +909,13 @@ export function LocalApp() {
                       />
                       <span>
                         <span className="block text-sm font-medium">Allow delegated public web research</span>
-                        <span className="mt-1 block text-xs text-[var(--color-text-secondary)]">When enabled and a host task requests web access, AI-Worker sends search terms to DuckDuckGo and fetches requested public HTTPS URLs. Search terms and URL paths and queries are sent as supplied. Outbound request planning excludes workspace files and handoff notes; AI-Worker does not attach saved cookies or account credentials. Do not put secrets in the task prompt or URLs. Model inference stays on this device.</span>
+                        <details className="mt-2 text-xs leading-5 text-[var(--color-text-secondary)]">
+                          <summary className="cursor-pointer">See what leaves this device</summary>
+                          <span className="mt-1 block">When enabled and a host task requests web access, search terms go to DuckDuckGo and requested public HTTPS pages are fetched. Terms and URL paths/queries are sent as supplied. Workspace files, handoff notes, saved cookies, and account credentials are excluded. Don’t include secrets in prompts or URLs. Model inference stays local.</span>
+                        </details>
                       </span>
                     </label>
-                    <div className="mt-4 flex items-center justify-between gap-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2">
                       <p className="text-sm text-[var(--color-text-secondary)]">Saved: {preferences.theme} theme · {preferences.resourcePreset === 'balanced' ? 'Balanced' : 'Low impact'} · web {preferences.allowOnlineResearch ? 'enabled' : 'off'}</p>
                       <Button type="button" variant="secondary" onClick={() => void savePreferences()} disabled={saving || ((selectedTheme ?? preferences.theme) === preferences.theme && selectedPreset === preferences.resourcePreset && selectedAllowOnlineResearch === preferences.allowOnlineResearch)}>
                         {saving ? 'Saving…' : 'Save preferences'}

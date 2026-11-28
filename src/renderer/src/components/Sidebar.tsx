@@ -17,7 +17,7 @@ export function Sidebar({ currentView, onViewChange }: SidebarProps) {
   if (!sidebarOpen) return null
 
   return (
-    <div className="w-64 flex-shrink-0 bg-[var(--color-card-dark)] hidden md:flex flex-col h-full border-r border-[var(--color-border)] transition-all duration-[var(--duration-normal)]">
+    <nav aria-label="Main navigation" className="w-56 lg:w-64 flex-shrink-0 bg-[var(--color-card-dark)] hidden md:flex flex-col min-h-0 border-r border-[var(--color-border)] transition-all duration-[var(--duration-normal)]">
       {/* 1. Header with Logo */}
       <SidebarHeader />
 
@@ -31,6 +31,6 @@ export function Sidebar({ currentView, onViewChange }: SidebarProps) {
 
       {/* 3. Footer with quick settings link */}
       <SidebarFooter currentView={currentView} onViewChange={onViewChange} />
-    </div>
+    </nav>
   )
 }

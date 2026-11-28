@@ -18,7 +18,7 @@ function ContentPreview({ title, content }: { title: string; content: string }) 
   return (
     <section aria-label={title} className="min-w-0">
       <h3 className="mb-2 text-sm font-medium">{title}</h3>
-      <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-dark)] p-3 text-xs leading-5">
+      <pre className="max-h-[42vh] overflow-auto whitespace-pre-wrap break-all rounded-lg bg-[var(--color-bg-dark)] p-4 font-mono text-xs leading-5">
         {content || <span className="italic text-[var(--color-text-secondary)]">Empty file</span>}
       </pre>
     </section>
@@ -63,19 +63,21 @@ export function WriteApprovalWindow() {
   }
 
   return (
-    <main className="min-h-screen overflow-auto bg-[var(--color-bg-dark)] p-5 text-[var(--color-text-primary)]">
-      <div className="mx-auto flex max-w-2xl flex-col gap-4">
-        <header>
-          <h1 className="text-lg font-semibold">Review file change</h1>
-          <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
+    <main className="flex h-full min-h-0 flex-col bg-[var(--color-bg-dark)] text-[var(--color-text-primary)]">
+      <header className="shrink-0 border-b border-[var(--color-border)] px-6 py-4 max-[760px]:px-4">
+        <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--color-primary)]">AI-Worker · approval required</p>
+        <h1 className="mt-1 text-lg font-semibold tracking-tight">Review file change</h1>
+        <p className="mt-1 max-w-3xl text-sm leading-5 text-[var(--color-text-secondary)]">
             AI-Worker can read selected workspace files without prompts. It needs your approval before writing. Approval applies the exact proposed text shown below.
-          </p>
-        </header>
+        </p>
+      </header>
 
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-5 max-[760px]:px-4">
+        <div className="mx-auto flex max-w-4xl flex-col gap-5">
         {loading && <p role="status">Loading write request…</p>}
         {!loading && !proposal && !error && (
-          <div className="rounded-lg border border-[var(--color-border)] p-4">
-            <p role="status">No file change is waiting for approval.</p>
+          <div className="py-12 text-center">
+            <p className="text-base font-medium" role="status">No file change is waiting for approval.</p>
             <Button type="button" variant="secondary" size="sm" className="mt-3" onClick={() => void loadProposal()}>
               Check again
             </Button>
@@ -83,9 +85,9 @@ export function WriteApprovalWindow() {
         )}
         {proposal && (
           <>
-            <section className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3">
-              <h2 className="text-xs font-medium text-[var(--color-text-secondary)]">Task being handed off</h2>
-              <p className="mt-2 max-h-28 overflow-auto whitespace-pre-wrap text-sm">{proposal.taskPrompt}</p>
+            <section aria-labelledby="approval-task-heading" className="border-b border-[var(--color-border)] pb-4">
+              <h2 id="approval-task-heading" className="text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Requested task</h2>
+              <p className="mt-2 max-h-36 overflow-auto whitespace-pre-wrap text-sm leading-6">{proposal.taskPrompt}</p>
               {proposal.handoffContext && (
                 <dl className="mt-3 grid gap-2 border-t border-[var(--color-border)] pt-3 text-xs">
                   {proposal.handoffContext.sourceAgent && <div><dt className="text-[var(--color-text-secondary)]">Source agent</dt><dd>{proposal.handoffContext.sourceAgent}</dd></div>}
@@ -97,25 +99,17 @@ export function WriteApprovalWindow() {
               )}
             </section>
 
-            <section className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3">
-              <h2 className="text-xs font-medium text-[var(--color-text-secondary)]">File</h2>
-              <p className="mt-1 break-all font-mono text-xs">{displayPath(proposal)}</p>
+            <section aria-labelledby="approval-file-heading" className="rounded-lg bg-[var(--color-card-dark)] px-4 py-3">
+              <h2 id="approval-file-heading" className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">File to change</h2>
+              <p className="mt-1 break-all font-mono text-xs leading-5">{displayPath(proposal)}</p>
               {proposal.before === null && <p className="mt-2 text-xs text-[var(--color-text-secondary)]">New file · no existing contents</p>}
             </section>
 
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-4 lg:grid-cols-2">
               {proposal.before !== null && <ContentPreview title="Current contents" content={proposal.before} />}
               <ContentPreview title={proposal.before === null ? 'New file contents' : 'Proposed contents'} content={proposal.proposed} />
             </div>
 
-            <div className="flex flex-wrap justify-end gap-2 border-t border-[var(--color-border)] pt-3">
-              <Button type="button" variant="danger" onClick={() => void decide(false)} disabled={busy}>
-                {busy ? 'Sending…' : 'Decline write'}
-              </Button>
-              <Button type="button" onClick={() => void decide(true)} disabled={busy}>
-                {busy ? 'Sending…' : 'Approve write'}
-              </Button>
-            </div>
           </>
         )}
 
@@ -126,7 +120,15 @@ export function WriteApprovalWindow() {
           </div>
         )}
         {notice && <p role="status" aria-live="polite" className="rounded-lg border border-[var(--color-border)] p-3 text-sm">{notice}</p>}
+        </div>
       </div>
+      {proposal && <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-[var(--color-border)] bg-[var(--color-card-dark)] px-6 py-3 max-[760px]:px-4">
+        <p className="max-w-md text-xs text-[var(--color-text-secondary)]">Approval applies exactly the proposed contents above.</p>
+        <div className="flex gap-2">
+          <Button type="button" variant="danger" onClick={() => void decide(false)} disabled={busy}>{busy ? 'Sending…' : 'Decline'}</Button>
+          <Button type="button" onClick={() => void decide(true)} disabled={busy}>{busy ? 'Sending…' : 'Approve change'}</Button>
+        </div>
+      </footer>}
     </main>
   )
 }
