@@ -32,6 +32,7 @@ async function main() {
             { id: 'invalid-memory', name: 'remote memory', command: 'internal-memory', url: 'https://example.com/mcp', type: 'stdio', connected: false, tools: [], args: [] },
             { id: 'custom', name: 'custom', command: 'npx', type: 'stdio', connected: false, tools: [], args: [] },
             { id: 'playwright', name: 'playwright', command: 'internal-playwright', type: 'stdio', connected: false, tools: [], args: [] },
+            { id: 'chrome-devtools', name: 'chrome-devtools', command: 'npx', type: 'stdio', connected: false, tools: [], args: ['-y', 'chrome-devtools-mcp@1.14.0', '--autoConnect'] },
         ]
         let uiPrivacyMode = 'local-only'
         const icons = Object.fromEntries(['Plus', 'Database', 'MessageCircle', 'CheckCircle', 'XCircle', 'Loader2'].map(name => [name, () => null]))
@@ -42,20 +43,22 @@ async function main() {
             '../stores/whatsappStore': { useWhatsAppStore: () => ({ connectionState: { status: 'disconnected' }, openDialog() {} }) },
             '../stores/settingsStore': { useSettingsStore: selector => selector({ privacyMode: uiPrivacyMode }) },
             './mcp/McpServerCard': { McpServerCard: ({ server, showManagementActions }) => ReactUI.createElement('div', { 'data-server': server.name, 'data-management': String(showManagementActions) }, server.name) },
+            './mcp/McpRegistryBrowser': { McpRegistryBrowser: () => null },
             './mcp/McpServerForm': { McpServerForm: () => null },
         })
         const renderConnections = () => require('react-dom/server').renderToStaticMarkup(ReactUI.createElement(ConnectionsPanel))
         const connectionsHtml = renderConnections()
         assert.match(connectionsHtml, /Local services/)
-        assert.match(connectionsHtml, /on-device memory and workspace file tools/)
+        assert.match(connectionsHtml, /Connect Chrome DevTools to use your running browser with the on-device model/)
         assert.match(connectionsHtml, /data-server="Personal notes" data-management="false"/)
         assert.match(connectionsHtml, /data-server="Workspace files" data-management="false"/)
+        assert.match(connectionsHtml, /data-server="chrome-devtools" data-management="false"/)
         assert.doesNotMatch(connectionsHtml, /data-server="remote memory"/)
         assert.doesNotMatch(connectionsHtml, /data-server="(custom|playwright)"/)
         uiPrivacyMode = 'connected'
         const connectedHtml = renderConnections()
         assert.match(connectedHtml, /data-server="custom" data-management="true"/)
-        assert.doesNotMatch(connectedHtml, /data-server="playwright"/)
+        assert.match(connectedHtml, /data-server="playwright" data-management="true"/)
         assert.match(connectedHtml, /connections-whatsapp-btn/)
 
         const { FileSystemService } = load('src/main/services/FileSystemService.ts', {
@@ -118,6 +121,15 @@ async function main() {
             '../services/ExternalServiceTools': load('src/main/services/ExternalServiceTools.ts'),
             './trustedIpc': { ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) } },
             './store': { getStoredPrivacyMode: () => mode },
+            '@modelcontextprotocol/sdk/client/index.js': { Client: class {
+                async connect() {}
+                async close() {}
+                async listTools() { return { tools: [{ name: 'new_page', description: 'open a tab', inputSchema: {} }] } }
+                async callTool({ name, arguments: args }) { return { content: [{ type: 'text', text: JSON.stringify({ name, args }) }] } }
+            } },
+            '@modelcontextprotocol/sdk/client/stdio.js': { StdioClientTransport: class {} },
+            '@modelcontextprotocol/sdk/client/sse.js': { SSEClientTransport: class {} },
+            '@modelcontextprotocol/sdk/client/streamableHttp.js': { StreamableHTTPClientTransport: class {} },
             '../services/memory/MemoryServiceFactory': { MemoryServiceFactory: { getCurrentBackend: () => 'server-memory' } },
             '../services/PlaywrightService': { PlaywrightService: { getInstance: () => ({ ...localTools, initialize: async () => {} }) } },
             '../services/MemoryService': { MemoryService: { getInstance: () => ({ ...localTools, initialize: async () => { initializedMemory++ } }) } },
@@ -133,7 +145,7 @@ async function main() {
         registerMemoryHandlers()
         assert.equal((await handlers.get('memory:get-stats')({})).success, false, 'opening settings cannot initialize disconnected memory')
         const { executeToolCall } = load('src/renderer/src/lib/mcp.ts', {
-            '../stores/mcpStore': { useMcpStore: { getState: () => ({ findServerForTool: () => null }) } },
+            '../stores/mcpStore': { useMcpStore: { getState: () => ({ servers: [], findServerForTool: () => null }) } },
             './electron': { memory: { callTool() { throw new Error('implicit memory IPC forbidden') } } },
             '../stores/whatsappStore': { useWhatsAppStore: {} },
         })
@@ -153,6 +165,18 @@ async function main() {
         assert.match((await handlers.get('mcp:call-tool')({}, 'browser', 'navigate', {})).error, /connected mode/)
         assert.match((await handlers.get('mcp:list-tools')({}, 'browser')).error, /connected mode/)
         assert.equal((await handlers.get('mcp:call-tool')({}, 'local-files', 'fs_read_file', {})).error, undefined)
+        const localCdp = await connect({
+            id: 'chrome-devtools', name: 'chrome-devtools', type: 'stdio', command: 'npx',
+            args: ['-y', 'chrome-devtools-mcp@1.14.0', '--autoConnect'],
+        })
+        assert.equal(localCdp.success, true, 'the built-in Chrome DevTools bridge works in local-only mode')
+        assert.equal((await handlers.get('mcp:list-tools')({}, 'chrome-devtools')).tools[0].name, 'new_page')
+        assert.equal((await handlers.get('mcp:call-tool')({}, 'chrome-devtools', 'new_page', { url: 'about:blank' })).error, undefined)
+        mode = 'connected'
+        assert.equal((await connect({ id: 'playwright-fallback', name: 'playwright', type: 'stdio', command: 'internal' })).success, true)
+        assert.match((await handlers.get('mcp:list-tools')({}, 'playwright-fallback')).error, /paused while Chrome DevTools controls/)
+        mode = 'local-only'
+        assert.match((await handlers.get('mcp:list-tools')({}, 'playwright-fallback')).error, /connected mode/)
 
         let whatsappConnects = 0
         const { registerWhatsAppHandlers } = load('src/main/ipc/whatsapp.ts', {

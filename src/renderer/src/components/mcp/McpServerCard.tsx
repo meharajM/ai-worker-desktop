@@ -74,7 +74,7 @@ export function McpServerCard({
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-3">
             <h3 className="font-[var(--font-weight-medium)] text-[var(--color-text-primary)] truncate">
-              {server.name}
+              {server.name === 'chrome-devtools' ? 'Chrome DevTools' : server.name}
             </h3>
             {server.connected ? (
               <StatusBadge variant="success" label="Active" animated />
@@ -84,8 +84,10 @@ export function McpServerCard({
               <span className="text-[var(--text-xs)] text-[var(--color-text-dim)]">Offline</span>
             )}
           </div>
-          <p className="text-[var(--text-xs)] text-[var(--color-text-muted)] mt-0.5 truncate font-[var(--font-family-mono)]">
-            {server.type === "stdio"
+          <p className={`text-[var(--text-xs)] text-[var(--color-text-muted)] mt-0.5 truncate ${server.name === 'chrome-devtools' ? '' : 'font-[var(--font-family-mono)]'}`}>
+            {server.name === 'chrome-devtools'
+              ? 'Connect to your running Chrome browser'
+              : server.type === "stdio"
               ? `${server.command} ${(server.args || []).join(" ")}`
               : server.url}
           </p>
@@ -106,6 +108,7 @@ export function McpServerCard({
             size="sm"
             onClick={onToggleConnection}
             disabled={isConnecting}
+            aria-label={`${server.connected ? 'Disconnect from' : 'Connect to'} ${server.name === 'chrome-devtools' ? 'Chrome DevTools' : server.name}`}
             className={server.connected 
               ? 'text-[var(--color-error)] hover:bg-[var(--color-error)]/10' 
               : 'text-[var(--color-success)] hover:bg-[var(--color-success)]/10'
