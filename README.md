@@ -31,9 +31,9 @@ In **local-only** mode, AI-Worker inference stays on this device, cloud fallback
 
 Model downloads are network activity when you request them. Public research is a separate opt-in. MCP communicates with the app over loopback. AI-Worker's Tauri worker does not provide shell access, browser automation, or connected account services.
 
-## Install when the first desktop release is published
+## Install
 
-The Tauri release workflow is ready, but this repository does not have a published Tauri installer release yet. Once the first `tauri-v*` release is available, the commands below will install it. Until then, follow **Run from source**.
+Install the latest Tauri desktop prerelease with the platform script below, or download the installer directly from [Tauri releases](https://github.com/meharajM/ai-worker-desktop/releases?q=tauri-v&expanded=true). The scripts verify each installer checksum before installing it. These unsigned prereleases are not notarized; on macOS, follow Apple's [Open Anyway steps](https://support.apple.com/en-us/102445) if Gatekeeper blocks the first launch.
 
 macOS or Linux:
 
@@ -47,7 +47,7 @@ Windows PowerShell:
 irm https://raw.githubusercontent.com/meharajM/ai-worker-desktop/main/scripts/install.ps1 | iex
 ```
 
-After that release, download a native installer (`.dmg`, per-user `.exe`, `.AppImage`, or `.deb`) from the [Tauri releases](https://github.com/meharajM/ai-worker-desktop/releases?q=tauri-v&expanded=true). The installer includes the MCP adapter and its Node runtime.
+Installers include the MCP adapter and its Node runtime.
 
 On first launch, install or start Ollama and choose **Set up a local model** if needed, then choose **Connect an AI agent**. Release builds currently use Ollama for local inference. The **Settings → AI Agents** page detects and can add AI-Worker to Codex, Claude Desktop, Claude Code, Cursor, VS Code editor MCP, GitHub Copilot CLI, OpenCode, Gemini CLI, Windsurf, or Cline (CLI or VS Code). Restart the host agent after connecting it. See [Install AI-Worker](./docs/INSTALLATION.md) for platform details.
 
