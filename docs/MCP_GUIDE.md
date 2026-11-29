@@ -1,68 +1,19 @@
-# Model Context Protocol (MCP) Guide 🔌
+# MCP Guide
 
-AI-Worker integrates Anthropic's **Model Context Protocol (MCP)** as its primary extensibility framework. MCP enables LLMs to safely query data, execute commands, and interact with the local filesystem and remote services via standardized tool schemas.
+The current Tauri app exposes itself as a local stdio MCP server through a bundled adapter. **Settings → AI Agents** installs or updates a connection in supported local MCP hosts. The adapter starts or reuses the desktop worker over authenticated loopback.
 
----
+| Tool | Purpose |
+| --- | --- |
+| `get_runtime_status` | Check worker availability, privacy mode, and local model readiness. |
+| `ask_local` | Send a bounded prompt to the local model without chat history, files, or tools. |
+| `run_agent_task` | Run a synchronous, read-only handoff with optional bounded workspace access. |
+| `start_agent_task` | Start a background task and return its task ID. Supports workspace access, optional public research, and approval-gated proposed writes. |
+| `get_agent_task` | Poll task state, retrieve a pending question, or read the completed result and sources. |
+| `answer_agent_question` | Reply to the question currently pending for a task. |
+| `cancel_agent_task` | Request cooperative cancellation. |
 
-## 🗂️ Out-of-the-Box MCP Servers
+The host must explicitly grant the workspace root with `capabilities:["workspace"]`. Reads are bounded to that root. A proposed write waits until the user reviews the destination and exact contents in AI-Worker. The task and its results remain in process memory and are lost when the app exits.
 
-AI-Worker ships with native integration for two powerful MCP servers:
+Public research requires both the user's Settings opt-in and `capabilities:["web"]` from the host. It sends search terms or requested public HTTPS URLs to external services. Keep secrets out of prompts and URLs. The fetched results are returned to the MCP host, which may be remote.
 
-### 1. Memory Server (`@modelcontextprotocol/server-memory`)
-- **Purpose**: Provides persistent, graph-like semantic memory management.
-- **Context Engineering**: Allows the agent to construct a long-term knowledge base. It registers facts, user preferences, and project-specific knowledge contextually, feeding it back to the LLM during prompts.
-
-### 2. Playwright Server (`@playwright/mcp`)
-- **Purpose**: Enables browser automation.
-- **Harness Engineering**: The agent can launch a chromium instance, click elements, fill forms, take screenshots, and scrape page contents to execute complex web workflows.
-
----
-
-## ⚙️ Connecting Custom MCP Servers
-
-You can register custom MCP servers inside AI-Worker's configuration dashboard or by modifying the local configuration store. AI-Worker supports two primary transport protocol standards:
-
-### 1. Stdio Transport
-Runs the MCP server as a local subprocess. The main Electron process communicates with it using standard input and output streams.
-
-**Example Config:**
-```json
-{
-  "mcpServers": {
-    "filesystem": {
-      "command": "node",
-      "args": ["/path/to/mcp-server-filesystem/dist/index.js", "/allowed/workspace/path"]
-    },
-    "github": {
-      "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-github"],
-      "env": {
-        "GITHUB_PERSONAL_ACCESS_TOKEN": "your-token-here"
-      }
-    }
-  }
-}
-```
-
-### 2. SSE Transport (Server-Sent Events)
-Connects to an MCP server running as an independent network service.
-
-**Example Config:**
-```json
-{
-  "mcpServers": {
-    "remote-database-service": {
-      "url": "http://localhost:3000/sse"
-    }
-  }
-}
-```
-
----
-
-## 🛠️ Tool Execution & Self-Healing
-
-When an MCP tool call is executed:
-1. **Validation**: The main process verifies the tool schema, arguments, and security parameters.
-2. **Sandbox Execution**: The tool is executed within its sandboxed server scope.
-3. **Self-Healing Retries**: If a tool fails due to execution timeouts, model mismatch, or network blips, AI-Worker's tool executor attempts self-healing retries by automatically correcting JSON schemas or feeding error backtraces to the model to try alternative arguments.
+The current Tauri app does not connect to arbitrary third-party MCP servers and does not provide browser automation, shell execution, voice, or connected account services. For detailed host setup, task boundaries, and troubleshooting, see the [AI-Worker MCP readiness guide](./AI_WORKER_READINESS_MCP.md). Historical Electron behavior is documented separately in the legacy architecture notes.

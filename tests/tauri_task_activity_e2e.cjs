@@ -47,6 +47,37 @@ async function main() {
     await context.addInitScript(() => {
       globalThis.isTauri = true
       window.savedTaskCalls = []
+      window.activitySnapshot = {
+        hostSessions: [{ id: 'opaque-session-id', connectedAtMs: 1 }],
+        unresolvedWrites: [{ operationId: 'interrupted-write', relativePath: 'docs/draft.md' }],
+        tasks: [
+          {
+            id: 'waiting-task', protocol: 'MCP', hostSessionId: 'opaque-session-id',
+            prompt: 'Review the workspace plan', handoffContext: null, webAccess: false,
+            state: 'waiting_for_parent', modelTurns: 1, events: [], result: null, error: null,
+          },
+          {
+            id: 'active-task', protocol: 'MCP', hostSessionId: 'opaque-session-id',
+            prompt: 'Inspect a local draft', handoffContext: null, webAccess: false,
+            state: 'running', modelTurns: 2,
+            events: [{ atMs: 1795996800000, kind: 'read', path: 'docs/draft.md' }],
+            result: null, error: null,
+          },
+          {
+            id: 'finished-task', protocol: 'A2A', hostSessionId: null,
+            prompt: 'Summarize the local README', handoffContext: null, webAccess: false,
+            state: 'completed', modelTurns: 2,
+            events: [{ atMs: 1795996800000, kind: 'read', path: 'README.md' }],
+            result: { content: 'The project runs locally.', sources: ['README.md'] }, error: null,
+          },
+          {
+            id: 'failed-task', protocol: 'MCP', hostSessionId: null,
+            prompt: 'Failed task', handoffContext: null, webAccess: false,
+            state: 'failed', modelTurns: 1, events: [], result: null,
+            error: 'The local model stopped before completing this task.',
+          },
+        ],
+      }
       window.__TAURI_INTERNALS__ = {
         async invoke(command, args) {
           if (command === 'save_task_result') {
@@ -54,30 +85,7 @@ async function main() {
             return
           }
           if (command !== 'get_task_activity') throw new Error(`Unexpected native command: ${command}`)
-          return {
-            hostSessions: [{ id: 'local-agent', connectedAtMs: 1 }],
-            unresolvedWrites: [{ operationId: 'interrupted-write', relativePath: 'docs/draft.md' }],
-            tasks: [
-              {
-                id: 'waiting-task', protocol: 'MCP', hostSessionId: 'local-agent',
-                prompt: 'Review the workspace plan', handoffContext: null, webAccess: false,
-                state: 'waiting_for_parent', modelTurns: 1, events: [], result: null, error: null,
-              },
-              {
-                id: 'finished-task', protocol: 'A2A', hostSessionId: null,
-                prompt: 'Summarize the local README', handoffContext: null, webAccess: false,
-                state: 'completed', modelTurns: 2,
-                events: [{ atMs: 1795996800000, kind: 'read', path: 'README.md' }],
-                result: { content: 'The project runs locally.', sources: ['README.md'] }, error: null,
-              },
-              {
-                id: 'failed-task', protocol: 'MCP', hostSessionId: null,
-                prompt: 'Failed task', handoffContext: null, webAccess: false,
-                state: 'failed', modelTurns: 1, events: [], result: null,
-                error: 'The local model stopped before completing this task.',
-              },
-            ],
-          }
+          return window.activitySnapshot
         },
       }
     })
@@ -88,16 +96,23 @@ async function main() {
     const address = server.address()
     await page.goto(`http://127.0.0.1:${address.port}/?surface=task-activity`, { waitUntil: 'networkidle' })
     await page.getByRole('heading', { name: 'Task activity' }).waitFor()
+    const summary = page.getByRole('region', { name: 'Activity summary' })
+    await summary.getByText('1 working').waitFor()
+    await summary.getByText('2 needs you').waitFor()
+    await summary.getByText('2 recent').waitFor()
+    await page.getByRole('region', { name: 'Agent connections' }).getByText('1 connected').waitFor()
+    assert.equal((await page.locator('body').innerText()).includes('opaque-session-id'), false)
 
     const attention = page.getByRole('region', { name: 'Tasks needing your attention' })
     await attention.getByText('Review the workspace plan').waitFor()
     assert.equal(await attention.getByRole('listitem').count(), 2)
     await attention.getByText('An interrupted file change needs checking').waitFor()
     await attention.getByText('docs/draft.md', { exact: true }).waitFor()
-    const recent = page.getByRole('region', { name: 'Recent handoffs' })
+    const recent = page.getByRole('region', { name: 'Recent results' })
     await recent.getByText('Summarize the local README').waitFor()
     await recent.getByText('Failed task').waitFor()
     await recent.getByRole('alert').getByText('The local model stopped before completing this task.').waitFor()
+    await page.getByRole('region', { name: 'Work in progress' }).getByText('Inspect a local draft').waitFor()
 
     await recent.getByText('Result and sources').click()
     await recent.getByText('The project runs locally.').waitFor()
@@ -107,6 +122,33 @@ async function main() {
     assert.deepEqual(await page.evaluate(() => window.savedTaskCalls), ['finished-task'])
     await recent.getByText('Action history (1)').click()
     await recent.getByText('Read workspace file').waitFor()
+
+    await page.evaluate(() => {
+      window.activitySnapshot = {
+        hostSessions: Array.from({ length: 5 }, (_, index) => ({ id: `opaque-${index}`, connectedAtMs: 1 })),
+        unresolvedWrites: [],
+        tasks: [],
+      }
+    })
+    await page.getByRole('status').getByText('You’re all caught up').waitFor()
+    await page.getByRole('status').getByText('5 connected agents are ready. Ask one to hand off a task; its progress and result will appear here.').waitFor()
+    assert.equal((await page.locator('body').innerText()).includes('opaque-0'), false)
+
+    await page.evaluate(() => {
+      window.activitySnapshot = {
+        hostSessions: [],
+        unresolvedWrites: [{ operationId: 'interrupted-only', relativePath: 'docs/recovered.md' }],
+        tasks: [],
+      }
+    })
+    await page.getByText('docs/recovered.md').waitFor()
+    assert.equal(await page.getByText('You’re all caught up').count(), 0)
+
+    await page.evaluate(() => {
+      window.activitySnapshot = { hostSessions: [], unresolvedWrites: [], tasks: [] }
+    })
+    await page.getByRole('status').getByText('You’re all caught up').waitFor()
+    await page.getByRole('status').getByText('Connect an MCP-compatible agent, then ask it to hand off work to AI-Worker. Progress, questions, and results will appear here.').waitFor()
     assert.deepEqual(errors, [])
     console.log('PASS task activity user-flow E2E (isolated mocked native bridge)')
     console.log(' - brings a task needing an answer into the attention inbox')

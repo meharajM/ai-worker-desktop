@@ -1,6 +1,6 @@
 [package]
 name = "ai-worker-tauri"
-version = "0.1.5"
+version = "0.1.6"
 description = "AI-Worker Tauri desktop host"
 authors = ["AI-Worker Team"]
 edition = "2021"

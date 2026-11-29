@@ -9,10 +9,11 @@ Welcome to the documentation index for AI-Worker. Start here to install, configu
 - **[Developer setup](./setup.md)** — Run the Tauri app or build a local installer.
 
 ## 🧠 Architecture & Technical Guides
-- **[System Architecture](./ARCHITECTURE.md)** — The 3 core engineering paradigms of AI-Worker.
-- **[MCP Integration](./MCP_GUIDE.md)** — How to build and connect custom Model Context Protocol servers.
+- **[System Architecture](./ARCHITECTURE.md)** — Current Tauri app, MCP handoff, native bridge, and legacy Electron boundary.
+- **[MCP Integration](./MCP_GUIDE.md)** — Connect a local MCP host and understand task-tool behavior.
 - **[FAQ](./FAQ.md)** — Frequently Asked Questions about local models, privacy, and tools.
 - **[Workflows](./WORKFLOWS.md)** — Walkthroughs of common automation scenarios.
+- **[User Guide](./USER_GUIDE.md)** — Current Tauri app setup and task flows.
 
 ## 🛠️ Contributor Resources
 - **[Development Guide](./DEVELOPMENT.md)** — Contribution workflows, code style, testing.

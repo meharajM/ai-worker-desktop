@@ -33,7 +33,7 @@ Model downloads are network activity when you request them. Public research is a
 
 ## Install
 
-Install the latest Tauri desktop prerelease with the platform script below, or download the installer directly from [Tauri releases](https://github.com/meharajM/ai-worker-desktop/releases?q=tauri-v&expanded=true). The scripts verify each installer checksum before installing it. These unsigned prereleases are not notarized; on macOS, follow Apple's [Open Anyway steps](https://support.apple.com/en-us/102445) if Gatekeeper blocks the first launch.
+The Tauri installer scripts install the latest stable Tauri release and verify its checksum. No stable Tauri release is published yet, so use an exact reviewed tag to install the current prerelease. The current prerelease installers are unsigned and not notarized; on macOS, follow Apple's [Open Anyway steps](https://support.apple.com/en-us/102445) if Gatekeeper blocks the first launch.
 
 macOS or Linux:
 
@@ -41,10 +41,23 @@ macOS or Linux:
 curl -fsSL https://raw.githubusercontent.com/meharajM/ai-worker-desktop/main/scripts/install.sh | bash
 ```
 
+To install the currently published prerelease, explicitly pin its tag:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/meharajM/ai-worker-desktop/main/scripts/install.sh | bash -s -- --tag tauri-v0.1.5
+```
+
 Windows PowerShell:
 
 ```powershell
 irm https://raw.githubusercontent.com/meharajM/ai-worker-desktop/main/scripts/install.ps1 | iex
+```
+
+To install that prerelease from PowerShell, pin its tag:
+
+```powershell
+$installer = irm https://raw.githubusercontent.com/meharajM/ai-worker-desktop/main/scripts/install.ps1
+& ([scriptblock]::Create($installer)) -ReleaseTag tauri-v0.1.5
 ```
 
 Installers include the MCP adapter and its Node runtime.

@@ -2,8 +2,9 @@
 set -euo pipefail
 
 REPOSITORY="meharajM/ai-worker-desktop"
-API_URL="https://api.github.com/repos/${REPOSITORY}/releases?per_page=100"
+API_URL="https://api.github.com/repos/${REPOSITORY}/releases/latest"
 DOWNLOAD_ROOT="https://github.com/${REPOSITORY}/releases/download"
+release_tag=""
 
 say_error() {
   printf 'AI-Worker installer: %s\n' "$1" >&2
@@ -11,6 +12,23 @@ say_error() {
 }
 
 command -v curl >/dev/null 2>&1 || say_error "curl is required."
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --tag)
+      [ "$#" -ge 2 ] || say_error "--tag needs a release tag such as tauri-v1.2.3."
+      release_tag="$2"
+      shift 2
+      ;;
+    *) say_error "Unknown option: $1" ;;
+  esac
+done
+
+if [ -n "$release_tag" ]; then
+  [[ "$release_tag" =~ ^tauri-v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]] \
+    || say_error "Invalid Tauri release tag. Expected tauri-v<major>.<minor>.<patch>."
+  API_URL="https://api.github.com/repos/${REPOSITORY}/releases/tags/${release_tag}"
+fi
 
 case "$(uname -s)" in
   Darwin)
@@ -33,9 +51,11 @@ case "$(uname -s)" in
 esac
 
 release_json="$(curl -fsSL -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' "$API_URL")" \
-  || say_error "Could not reach the GitHub release service. Check your connection and retry."
-release_tag="$(printf '%s\n' "$release_json" | awk -F'"' '/"tag_name": "tauri-v/ { print $4; exit }')"
-[ -n "$release_tag" ] || say_error "No published Tauri installer release was found yet."
+  || say_error "Could not retrieve the requested release. Check the tag and your connection."
+resolved_tag="$(printf '%s\n' "$release_json" | awk -F'"' '/"tag_name":/ { print $4; exit }')"
+[[ "$resolved_tag" =~ ^tauri-v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]] \
+  || say_error "No stable Tauri release is available. Use --tag tauri-v<version> to install a reviewed prerelease."
+release_tag="$resolved_tag"
 
 temporary_dir="$(mktemp -d)"
 mountpoint="${temporary_dir}/dmg"

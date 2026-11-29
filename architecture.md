@@ -2,7 +2,11 @@
 
 This document provides a comprehensive overview of the AI-Worker application architecture, including system design, component relationships, data flow, and integration patterns.
 
-> **Migration status (M05b):** Electron remains the existing runnable host. Tauri builds its separate React 18 local core UI with Vite into `src-tauri/static/`; `LocalApp` provides Chat/Settings navigation, an in-memory unsent draft composer, and version-ready status through `desktop-bridge.ts`. The client lazily opens one in-memory protocol-v1 session per WebView, validates request/reply correlation, and exposes only status operations. Browser preview reports bridge unavailability; native errors are reduced to safe codes/messages. Model setup is explicitly unavailable, and no inference or optional integrations load. See [migration baseline](./plans/reports/migration-baseline.md) for measured facts and unverified target assumptions.
+> **Status:** The Electron diagrams and descriptions below document the legacy Electron runtime. They are not the architecture of the current Tauri installer. For the current shipped path and migration boundary, see [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md). Tauri does not ship Electron's browser, WhatsApp, Firebase, speech, or account integrations.
+
+> **Historical migration notes:** The M03–M12 entries below are dated milestone snapshots, not the current feature list. Later work added local inference, model setup, task tools, workspace access, and approved writes. Use [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) and the [product plan](./plans/local-desktop-product-plan.md) for current behavior and open gates.
+
+> **M05b snapshot:** Electron was still the runnable host at this milestone. Tauri's local core UI exposed only status operations; model setup, inference, and optional integrations were not yet available. See [migration baseline](./plans/reports/migration-baseline.md) for the original evidence.
 
 > **M06a1 native preferences:** Rust exposes fixed correlated get/update bridge commands guarded by the active local WebView session. They store only schema-v1 chat preferences in the app-private `preferences.json` through pinned `tauri-plugin-store` 2.5.0; malformed, unknown, oversized, symlinked, or unsupported source data is rejected without repair or migration. The Store plugin has no renderer package or capability grant. Defaults remain memory-only until an explicit update.
 

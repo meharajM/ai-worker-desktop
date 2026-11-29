@@ -14,7 +14,7 @@ const STORE_KEY: &str = "preferences";
 const MAX_STORE_BYTES: u64 = 4 * 1024;
 
 fn default_allow_online_research() -> bool {
-    true
+    false
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, Serialize)]
@@ -276,7 +276,7 @@ mod tests {
 
         assert!(!path.exists());
         let preferences = get(app.handle()).unwrap();
-        assert!(preferences.allow_online_research);
+        assert!(!preferences.allow_online_research);
         assert_eq!(preferences, Preferences::default());
         assert!(
             !path.exists(),
@@ -286,12 +286,12 @@ mod tests {
     }
 
     #[test]
-    fn preferences_without_online_research_field_default_to_enabled() {
+    fn preferences_without_online_research_field_default_to_disabled() {
         let preferences: Preferences = serde_json::from_str(
             r#"{"schemaVersion":1,"selectedProfileId":null,"resourcePreset":"lowImpact","idlePolicy":"taskEnd"}"#,
         )
         .unwrap();
-        assert!(preferences.allow_online_research);
+        assert!(!preferences.allow_online_research);
         assert_eq!(preferences.ollama_model, None);
         assert_eq!(preferences.theme, ThemePreference::Dark);
         preferences.validate().unwrap();

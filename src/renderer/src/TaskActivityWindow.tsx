@@ -23,8 +23,6 @@ const states = {
 
 interface ActivityTask {
   id: string
-  protocol: 'MCP' | 'A2A'
-  hostSessionId: string | null
   prompt: string
   handoffContext: {
     sourceAgent: string | null
@@ -35,7 +33,6 @@ interface ActivityTask {
   } | null
   webAccess: boolean
   state: keyof typeof states
-  modelTurns: number
   events: { atMs: number; kind: string; path: string | null }[]
   result: { content: string; sources: string[] } | null
   error: string | null
@@ -60,6 +57,8 @@ function TaskRow({ task }: { task: ActivityTask }) {
   const state = states[task.state]
   const context = task.handoffContext
   const [saveState, setSaveState] = useState('')
+  const sourceAgent = context?.sourceAgent?.trim()
+  const sourceLabel = sourceAgent ? `Sent by ${sourceAgent}` : 'Sent by a connected agent'
 
   async function saveResult() {
     setSaveState('Opening save dialog…')
@@ -73,23 +72,14 @@ function TaskRow({ task }: { task: ActivityTask }) {
 
   return (
     <li className="min-w-0 py-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="inline-flex items-center gap-2 rounded-full bg-[var(--color-card-dark)] px-2.5 py-1 text-xs font-medium" role="status">
-          <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: state.color }} />{state.label}
-        </p>
-        {task.modelTurns > 0 && (
-          <span className="text-[11px] tabular-nums text-[var(--color-text-muted)]">{task.modelTurns} model passes</span>
-        )}
-      </div>
+      <p className="inline-flex items-center gap-2 rounded-full bg-[var(--color-card-dark)] px-2.5 py-1 text-xs font-medium" role="status">
+        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: state.color }} />{state.label}
+      </p>
       <h2 className="mt-3 max-h-36 overflow-auto whitespace-pre-wrap break-words text-sm font-medium leading-6">
         {task.prompt}
       </h2>
       <p className="mt-2 break-words text-xs text-[var(--color-text-muted)]">
-        {[
-          context?.sourceAgent,
-          task.protocol,
-          task.hostSessionId ? `Session ${task.hostSessionId.slice(0, 12)}` : null,
-        ].filter(Boolean).join(' · ')}
+        {sourceLabel}{task.events.length > 0 && ` · Updated ${new Date(task.events[task.events.length - 1].atMs).toLocaleTimeString()}`}
       </p>
       {task.webAccess && (
         <p className="mt-3 rounded-lg bg-[var(--color-warning-bg)] p-3 text-xs leading-5 text-[var(--color-text-primary)]" role="status">
@@ -167,32 +157,40 @@ export function TaskActivityWindow() {
   }, [])
 
   const needsYou = snapshot?.tasks.filter(task => task.state === 'waiting_for_approval' || task.state === 'waiting_for_parent') ?? []
-  const otherTasks = snapshot?.tasks.filter(task => task.state !== 'waiting_for_approval' && task.state !== 'waiting_for_parent') ?? []
+  const activeTasks = snapshot?.tasks.filter(task => task.state === 'queued' || task.state === 'running' || task.state === 'cancelling') ?? []
+  const recentTasks = snapshot?.tasks.filter(task => task.state === 'completed' || task.state === 'failed' || task.state === 'cancelled') ?? []
+  const unresolvedWriteCount = snapshot?.unresolvedWrites.length ?? 0
+  const attentionCount = needsYou.length + unresolvedWriteCount
+  const hasTasks = (snapshot?.tasks.length ?? 0) > 0
 
   return (
     <main className="flex h-full min-h-0 flex-col bg-[var(--color-bg-dark)] text-[var(--color-text-primary)]">
       <header className="shrink-0 border-b border-[var(--color-border)] px-5 pb-4 pt-5">
         <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--color-primary)]">AI-Worker</p>
         <h1 className="mt-1 text-lg font-semibold tracking-tight">Task activity</h1>
-        <p className="mt-1 text-xs text-[var(--color-text-secondary)]">Local work from connected agents</p>
+        <p className="mt-1 text-xs text-[var(--color-text-secondary)]">See what connected agents ask AI-Worker to do.</p>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5">
         {unavailable && <p className="py-4 text-sm" role="status">Activity unavailable. Retrying…</p>}
         {!unavailable && snapshot === null && <p className="py-4 text-sm" role="status">Loading tasks…</p>}
-        {!unavailable && snapshot && snapshot.hostSessions.length > 0 && (
-          <section aria-label="Connected host sessions" className="border-b border-[var(--color-border)] py-4">
-            <h2 className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Connected hosts <span className="ml-1 text-[var(--color-text-secondary)]">{snapshot.hostSessions.length}</span></h2>
-            <ul className="mt-2 flex flex-wrap gap-2">
-              {snapshot.hostSessions.map(session => (
-                <li key={session.id} className="max-w-full truncate rounded-md bg-[var(--color-card-dark)] px-2.5 py-1.5 font-mono text-[10px] text-[var(--color-text-secondary)]">
-                  {session.id.slice(0, 16)}
-                </li>
-              ))}
-            </ul>
+        {!unavailable && snapshot && (
+          <section aria-label="Activity summary" className="grid grid-cols-3 divide-x divide-[var(--color-border)] border-b border-[var(--color-border)] py-3">
+            <p className="pr-2 text-xs text-[var(--color-text-secondary)]"><strong className="mr-1 text-sm text-[var(--color-text-primary)]">{activeTasks.length}</strong> working</p>
+            <p className="px-3 text-xs text-[var(--color-text-secondary)]"><strong className="mr-1 text-sm text-[var(--color-text-primary)]">{attentionCount}</strong> needs you</p>
+            <p className="pl-3 text-xs text-[var(--color-text-secondary)]"><strong className="mr-1 text-sm text-[var(--color-text-primary)]">{recentTasks.length}</strong> recent</p>
           </section>
         )}
-        {(needsYou.length > 0 || (snapshot?.unresolvedWrites.length ?? 0) > 0) && <section aria-label="Tasks needing your attention" className="border-b border-[var(--color-border)]">
-          <h2 className="pt-4 text-xs font-semibold uppercase tracking-wider text-[var(--color-warning)]">Needs you <span className="ml-1">{needsYou.length + (snapshot?.unresolvedWrites.length ?? 0)}</span></h2>
+        {!unavailable && snapshot && snapshot.hostSessions.length > 0 && (
+          <section aria-label="Agent connections" className="flex items-baseline justify-between gap-3 border-b border-[var(--color-border)] py-3">
+            <div>
+              <h2 className="text-xs font-semibold">Agent connections</h2>
+              <p className="mt-1 text-xs text-[var(--color-text-secondary)]">Ready to receive delegated tasks</p>
+            </div>
+            <p className="shrink-0 text-xs font-medium text-[var(--color-text-secondary)]">{snapshot.hostSessions.length} connected</p>
+          </section>
+        )}
+        {(needsYou.length > 0 || unresolvedWriteCount > 0) && <section aria-label="Tasks needing your attention" className="border-b border-[var(--color-border)]">
+          <h2 className="pt-4 text-xs font-semibold uppercase tracking-wider text-[var(--color-warning)]">Needs you <span className="ml-1">{attentionCount}</span></h2>
           {(snapshot?.unresolvedWrites.length ?? 0) > 0 && <ul className="divide-y divide-[var(--color-border)]">
             {snapshot?.unresolvedWrites.map(write => <li key={write.operationId} className="py-4">
               <p className="text-sm font-medium">An interrupted file change needs checking</p>
@@ -204,20 +202,40 @@ export function TaskActivityWindow() {
             {needsYou.map(task => <TaskRow key={task.id} task={task} />)}
           </ul>}
         </section>}
-        {otherTasks.length > 0 ? <section aria-label="Recent handoffs">
-          <h2 className="pt-4 text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Recent handoffs</h2>
+        {activeTasks.length > 0 && <section aria-label="Work in progress" className="border-b border-[var(--color-border)]">
+          <h2 className="pt-4 text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">In progress</h2>
           <ul className="divide-y divide-[var(--color-border)]">
-            {otherTasks.map(task => <TaskRow key={task.id} task={task} />)}
+            {activeTasks.map(task => <TaskRow key={task.id} task={task} />)}
           </ul>
-        </section> : needsYou.length === 0 && !unavailable && snapshot && (
-          <div className="py-10 text-center" role="status">
-            <p className="text-sm font-medium">No recent handoffs</p>
-            <p className="mt-1 text-xs text-[var(--color-text-secondary)]">Tasks from connected agents will appear here.</p>
-          </div>
+        </section>}
+        {recentTasks.length > 0 && <section aria-label="Recent results">
+          <h2 className="pt-4 text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Recent results</h2>
+          <ul className="divide-y divide-[var(--color-border)]">
+            {recentTasks.map(task => <TaskRow key={task.id} task={task} />)}
+          </ul>
+        </section>}
+        {!unavailable && snapshot && !hasTasks && unresolvedWriteCount === 0 && (
+          <section className="py-7" role="status">
+            <p className="text-sm font-semibold">You’re all caught up</p>
+            {snapshot.hostSessions.length > 0 ? (
+              <>
+                <p className="mt-2 max-w-prose text-xs leading-5 text-[var(--color-text-secondary)]">
+                  {snapshot.hostSessions.length} connected {snapshot.hostSessions.length === 1 ? 'agent is' : 'agents are'} ready. Ask one to hand off a task; its progress and result will appear here.
+                </p>
+                <p className="mt-2 max-w-prose text-xs leading-5 text-[var(--color-text-muted)]">
+                  AI-Worker uses your on-device model and asks you before applying proposed file changes.
+                </p>
+              </>
+            ) : (
+              <p className="mt-2 max-w-prose text-xs leading-5 text-[var(--color-text-secondary)]">
+                Connect an MCP-compatible agent, then ask it to hand off work to AI-Worker. Progress, questions, and results will appear here.
+              </p>
+            )}
+          </section>
         )}
       </div>
       <footer className="shrink-0 border-t border-[var(--color-border)] px-5 py-3 text-xs text-[var(--color-text-muted)]">
-        Background tasks continue when this window closes.
+        Close this window anytime; active tasks keep running in the background.
       </footer>
     </main>
   )

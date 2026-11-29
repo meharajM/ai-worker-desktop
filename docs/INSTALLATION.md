@@ -1,16 +1,16 @@
 # Install AI-Worker
 
-The Tauri release workflow builds installers for macOS, Windows, and Linux. No Tauri installer release has been published yet; until the first tagged build completes, use the source instructions below. The release bundle includes the MCP adapter and Node runtime, so end users will not need Git, Node.js, Rust, Python, or `uv`.
+The [Tauri releases page](https://github.com/meharajM/ai-worker-desktop/releases?q=tauri-v&expanded=true) currently contains prereleases, but no stable Tauri release is published yet. Review release notes and checksums before installing. The scripts select stable releases only; use an exact tag to install a prerelease. The release bundle includes the MCP adapter and Node runtime, so end users do not need Git, Node.js, Rust, Python, or `uv`.
 
 ## Install from a terminal
 
-After the first Tauri release is published, macOS or Linux users can run:
+macOS or Linux users can install the latest stable Tauri release with:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/meharajM/ai-worker-desktop/main/scripts/install.sh | bash
 ```
 
-After the first Tauri release is published, Windows users can run this in PowerShell:
+Windows users can install the latest stable Tauri release from PowerShell:
 
 ```powershell
 irm https://raw.githubusercontent.com/meharajM/ai-worker-desktop/main/scripts/install.ps1 | iex
@@ -18,9 +18,20 @@ irm https://raw.githubusercontent.com/meharajM/ai-worker-desktop/main/scripts/in
 
 The script detects your operating system and CPU, downloads the matching current Tauri installer, checks its SHA-256 file, and installs it. macOS installs to `/Applications` when writable or `~/Applications`; Debian-based Linux installs the `.deb` with `apt-get` so required system libraries are resolved automatically (using `sudo` when needed); other Linux distributions install the AppImage under `~/.local/bin`; Windows starts the per-user installer and silently installs WebView2 when it is missing.
 
+To install the currently published prerelease, pin the tag after reviewing it:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/meharajM/ai-worker-desktop/main/scripts/install.sh | bash -s -- --tag tauri-v0.1.5
+```
+
+```powershell
+$installer = irm https://raw.githubusercontent.com/meharajM/ai-worker-desktop/main/scripts/install.ps1
+& ([scriptblock]::Create($installer)) -ReleaseTag tauri-v0.1.5
+```
+
 ## Download an installer
 
-Once published, use the [AI-Worker Tauri releases](https://github.com/meharajM/ai-worker-desktop/releases?q=tauri-v&expanded=true) to download an installer directly:
+Use the [AI-Worker Tauri releases](https://github.com/meharajM/ai-worker-desktop/releases?q=tauri-v&expanded=true) to download an installer directly:
 
 | Platform | Installer |
 | --- | --- |
@@ -30,7 +41,7 @@ Once published, use the [AI-Worker Tauri releases](https://github.com/meharajM/a
 | Debian/Ubuntu x64 or ARM64 | `.deb` |
 | Other Linux x64 or ARM64 | `.AppImage` |
 
-The workflow prepares Tauri builds as a draft on a separate prerelease channel while the repository completes its Electron-to-Tauri transition. A maintainer must review and explicitly publish the draft; it does not alter the existing public release channel automatically.
+The currently published prerelease installers are unsigned and not notarized. macOS may require **Open Anyway** on first launch. The `tauri-v<version>` workflow requires signing secrets before it builds signed installers. Tags with a prerelease suffix create prerelease drafts; plain version tags create stable drafts. A maintainer must review and publish a draft. Tauri releases remain separate from legacy Electron releases.
 
 ## First launch
 

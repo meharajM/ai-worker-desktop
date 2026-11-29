@@ -1,8 +1,11 @@
+param(
+    [string]$ReleaseTag
+)
+
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 $repository = 'meharajM/ai-worker-desktop'
-$apiUrl = "https://api.github.com/repos/$repository/releases?per_page=100"
 $releaseRoot = "https://github.com/$repository/releases/download"
 
 if (-not [Environment]::Is64BitOperatingSystem) {
@@ -14,10 +17,17 @@ $headers = @{
     'X-GitHub-Api-Version' = '2022-11-28'
     'User-Agent' = 'AI-Worker-Installer'
 }
-$releases = Invoke-RestMethod -Uri $apiUrl -Headers $headers
-$release = $releases | Where-Object { $_.tag_name -like 'tauri-v*' } | Select-Object -First 1
-if (-not $release) {
-    throw 'No published Tauri installer release was found yet.'
+if ($ReleaseTag) {
+    if ($ReleaseTag -notmatch '^tauri-v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$') {
+        throw 'Invalid Tauri release tag. Expected tauri-v<major>.<minor>.<patch>.'
+    }
+    $apiUrl = "https://api.github.com/repos/$repository/releases/tags/$ReleaseTag"
+} else {
+    $apiUrl = "https://api.github.com/repos/$repository/releases/latest"
+}
+$release = Invoke-RestMethod -Uri $apiUrl -Headers $headers
+if (-not $release -or $release.tag_name -notmatch '^tauri-v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$') {
+    throw 'No stable Tauri release is available. Pass -ReleaseTag tauri-v<version> to install a reviewed prerelease.'
 }
 
 $manifestAsset = $release.assets | Where-Object { $_.name -eq 'install-manifest.txt' } | Select-Object -First 1

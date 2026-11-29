@@ -963,9 +963,11 @@ pub fn disconnect_agent_client(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
 
     const TEST_EXECUTABLE: &str = "/Applications/AI-Worker.app/Contents/MacOS/AI-Worker";
+    static NEXT_TEST_DIRECTORY: AtomicU64 = AtomicU64::new(0);
 
     struct TestDirectory(PathBuf);
 
@@ -975,9 +977,10 @@ mod tests {
                 .duration_since(UNIX_EPOCH)
                 .unwrap()
                 .as_nanos();
+            let sequence = NEXT_TEST_DIRECTORY.fetch_add(1, Ordering::Relaxed);
             let path = std::env::temp_dir().join(format!(
-                "ai-worker-agent-setup-{}-{unique}",
-                std::process::id()
+                "ai-worker-agent-setup-{}-{unique}-{sequence}",
+                std::process::id(),
             ));
             fs::create_dir_all(&path).unwrap();
             Self(path)

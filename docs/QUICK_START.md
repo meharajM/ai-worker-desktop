@@ -2,7 +2,7 @@
 
 ## Install
 
-No Tauri installer release has been published yet. These commands and links will work after the first tagged build completes; until then, use [Developer setup](./setup.md).
+The install scripts select stable Tauri releases only. No stable Tauri release is published yet. To try the current prerelease, review its notes and pin `tauri-v0.1.5` as shown below. For a source build, use [Developer setup](./setup.md).
 
 macOS/Linux:
 
@@ -10,10 +10,23 @@ macOS/Linux:
 curl -fsSL https://raw.githubusercontent.com/meharajM/ai-worker-desktop/main/scripts/install.sh | bash
 ```
 
+Current prerelease (macOS/Linux):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/meharajM/ai-worker-desktop/main/scripts/install.sh | bash -s -- --tag tauri-v0.1.5
+```
+
 Windows PowerShell:
 
 ```powershell
 irm https://raw.githubusercontent.com/meharajM/ai-worker-desktop/main/scripts/install.ps1 | iex
+```
+
+Current prerelease (PowerShell):
+
+```powershell
+$installer = irm https://raw.githubusercontent.com/meharajM/ai-worker-desktop/main/scripts/install.ps1
+& ([scriptblock]::Create($installer)) -ReleaseTag tauri-v0.1.5
 ```
 
 Or download a `.dmg`, `.exe`, `.AppImage`, or `.deb` from the [Tauri releases](https://github.com/meharajM/ai-worker-desktop/releases?q=tauri-v&expanded=true).

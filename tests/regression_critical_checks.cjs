@@ -97,7 +97,8 @@ function testLocalOnlyReadinessAndIntegrationGating() {
   const emptyState = read('src/renderer/src/components/chat/EmptyState.tsx');
   assertIncludes(emptyState, "label={llmReady ? 'Model ready' : 'Model setup needed'}", 'empty-state');
   assertIncludes(emptyState, 'AI-Worker needs a model before it can answer.', 'empty-state');
-  assertIncludes(emptyState, 'Open model settings', 'empty-state');
+  assertIncludes(emptyState, 'Set up a local model', 'empty-state');
+  assertIncludes(emptyState, 'onClick={onOpenSettings}', 'empty-state');
   assertIncludes(emptyState, 'connectedMode && <div className="mt-8 w-full max-w-sm">', 'empty-state');
 
   const chatInput = read('src/renderer/src/components/input/ChatInput.tsx');
@@ -121,7 +122,7 @@ function testLocalOnlyReadinessAndIntegrationGating() {
   const connections = read('src/renderer/src/components/ConnectionsPanel.tsx');
   assertIncludes(connections, "server.command === 'internal-memory' || server.command === 'internal-filesystem'", 'connections');
   assertIncludes(connections, 'const visibleServers = connectedMode ? servers : localServers;', 'connections');
-  assertIncludes(connections, 'on-device memory and workspace file tools', 'connections');
+  assertIncludes(connections, 'WhatsApp and custom MCP servers require Connected services.', 'connections');
   assertIncludes(connections, 'showManagementActions={connectedMode}', 'connections');
 
   const serverCard = read('src/renderer/src/components/mcp/McpServerCard.tsx');

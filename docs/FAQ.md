@@ -1,33 +1,27 @@
 # Frequently Asked Questions
 
-## General Questions
+## What is AI-Worker?
 
-### What is AI-Worker?
-AI-Worker is a free, MIT-licensed open-source desktop workspace that lets you use voice commands and text to control local tools, edit local files, perform web automation, and run LLM workflows locally or via cloud APIs.
+AI-Worker is a local-first desktop subagent for MCP-compatible AI agents. It can inspect a host-selected workspace, run a task with a local model, and return a result with source paths. Each proposed file write waits for desktop approval.
 
-### Is AI-Worker private?
-Yes. AI-Worker is built with a local-first architecture. Your API keys are stored securely using your system's native keychain, your configuration files remain on your disk, and no third-party telemetry or usage tracking is included.
+## Does task data stay on my computer?
 
-### Do I need to pay to use it?
-No. AI-Worker is entirely free and open-source under the MIT license. You only pay for your own cloud LLM API usage (if using providers like OpenAI or Gemini). If you run local models via Ollama or Web-LLM, it is 100% free to run.
+Task inference runs through Ollama on your device and does not fall back to a cloud model. The MCP host receives the task prompt and result, so a host agent using a remote model may process that text remotely. Workspace file contents are not saved to AI-Worker chat or memory. Optional public research is disabled by default; enabling it sends search terms or requested URLs to public services and returns fetched results to the host.
 
----
+Model downloads and application updates use the network when requested. Use a local MCP host as well if the entire workflow must remain on-device.
 
-## Technical & Installation
+## Which models are supported?
 
-### What LLM providers are supported?
-Out of the box, AI-Worker supports:
-1. **Ollama**: For local models like `qwen2.5:3b` or `llama3`.
-2. **OpenAI**: GPT-4o, GPT-4o-mini, etc.
-3. **Google Gemini**: Models with native tool-calling.
-4. **OpenRouter**: Access to hundreds of models.
-5. **Web-LLM**: WebGPU accelerated models running directly in your browser.
+Release installers use local Ollama models. Follow **Settings → Set up a local model** to install or select one. AI-Worker does not download a model without an explicit request. An experimental llama.cpp candidate exists for development builds and is not enabled in release installers.
 
-### How do voice commands work?
-AI-Worker uses `Vosk-browser` locally for offline, zero-latency speech-to-text. When you talk to the app, it converts your voice input to text on your machine and routes it as an instructions payload to the selected LLM.
+## Does the current app support voice, browser automation, shell commands, or cloud model providers?
 
-### What is the Model Context Protocol (MCP)?
-MCP is an open standard that allows LLMs to connect safely to data sources and tools. AI-Worker acts as an MCP client. You can connect it to built-in servers (Filesystem, Memory, MarkItDown, Playwright) or configure your own stdio/SSE servers.
+No. Those integrations belong to the legacy Electron code or are not implemented in the current Tauri app. The Tauri worker provides bounded workspace tools, optional public web research, and approval-gated file writes.
 
-### Can I run it completely offline?
-Yes! Select **Ollama** or **Web-LLM** as your LLM provider and enable **Offline Vosk** in the voice settings. Under this configuration, zero data leaves your local computer.
+## How do I connect an agent?
+
+Use **Settings → AI Agents** to configure a supported local MCP host, then restart that host. See the [quick start](./QUICK_START.md) and [MCP guide](./MCP_GUIDE.md).
+
+## Can I use AI-Worker offline?
+
+The app's task inference can run offline when Ollama and a compatible model are already installed and public research is off. The MCP host may still use a remote model, and downloading models, updates, or installers requires network access.

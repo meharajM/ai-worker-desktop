@@ -1,6 +1,6 @@
 {
     "name": "ai-worker",
-    "version": "0.1.5",
+    "version": "0.1.6",
     "description": "Local-first desktop subagent for MCP-compatible AI agents, with on-device inference and approval-gated workspace writes.",
     "main": "./out/main/index.js",
     "author": "AI-Worker Team <team@aiworker.app>",
@@ -104,13 +104,13 @@
     "dependencies": {
         "@electron-toolkit/utils": "^3.0.0",
         "@mlc-ai/web-llm": "^0.2.80",
-        "@modelcontextprotocol/sdk": "^1.0.1",
+        "@modelcontextprotocol/sdk": "^1.32.2",
         "@modelcontextprotocol/server-memory": "^2025.11.25",
         "@playwright/mcp": "^0.0.53",
         "@radix-ui/react-dialog": "^1.1.15",
         "@tauri-apps/api": "2.12.2",
         "@types/react-syntax-highlighter": "^15.5.13",
-        "@whiskeysockets/baileys": "^6.7.21",
+        "@whiskeysockets/baileys": "^6.7.24",
         "better-sqlite3": "^12.6.2",
         "clsx": "^2.1.1",
         "cmdk": "^1.1.1",
@@ -128,17 +128,23 @@
         "react-markdown": "^10.1.0",
         "react-syntax-highlighter": "^16.1.0",
         "remark-gfm": "^4.0.1",
-        "sharp": "^0.34.5",
+        "sharp": "^0.35.6",
         "tailwind-merge": "^3.4.0",
         "tree-kill": "^1.2.2",
         "vosk-browser": "^0.0.8",
         "ws": "^8.20.0",
-        "zod": "4.2.1",
+        "zod": "^4.6.7",
         "zustand": "^5.0.9"
+    },
+    "overrides": {
+        "uuid": "^11.1.1",
+        "@grpc/grpc-js": "^1.13.6",
+        "protobufjs": "^7.6.6",
+        "minimatch": "^11.0.1"
     },
     "devDependencies": {
         "@electron-toolkit/tsconfig": "^1.0.1",
-        "@electron/rebuild": "^3.7.1",
+        "@electron/rebuild": "^4.2.1",
         "@langchain/core": "1.2.17",
         "@langchain/langgraph": "1.4.21",
         "@langchain/openai": "1.6.2",
@@ -151,8 +157,8 @@
         "@types/react-dom": "^18.2.0",
         "@vitejs/plugin-react": "^4.3.4",
         "autoprefixer": "^10.4.18",
-        "electron": "^40.0.0",
-        "electron-builder": "26.4.0",
+        "electron": "^45.5.0",
+        "electron-builder": "26.18.0",
         "electron-vite": "^5.0.0",
         "eslint": "^9.21.0",
         "eslint-plugin-react": "^7.37.4",
@@ -200,59 +206,59 @@
             "icon": "build/icon.png"
         },
         "extraResources": [
-          {
-            "from": "build/icon.png",
-            "to": "tray-icon.png"
-          },
-          {
-            "from": "scripts",
-            "to": "scripts",
-            "filter": [
-              "setup-dependencies.sh",
-              "setup-dependencies.ps1",
-              "ai-worker-readonly-mcp.mjs"
-            ]
-          },
-          {
-            "from": "node_modules/@modelcontextprotocol/sdk",
-            "to": "node_modules/@modelcontextprotocol/sdk"
-          },
-          {
-            "from": "node_modules/zod",
-            "to": "node_modules/zod"
-          },
-          {
-            "from": "node_modules/zod-to-json-schema",
-            "to": "node_modules/zod-to-json-schema"
-          },
-          {
-            "from": "node_modules/ajv",
-            "to": "node_modules/ajv"
-          },
-          {
-            "from": "node_modules/ajv-formats",
-            "to": "node_modules/ajv-formats"
-          },
-          {
-            "from": "node_modules/fast-deep-equal",
-            "to": "node_modules/fast-deep-equal"
-          },
-          {
-            "from": "node_modules/fast-uri",
-            "to": "node_modules/fast-uri"
-          },
-          {
-            "from": "node_modules/json-schema-traverse",
-            "to": "node_modules/json-schema-traverse"
-          },
-          {
-            "from": "node_modules/json-schema-typed",
-            "to": "node_modules/json-schema-typed"
-          },
-          {
-            "from": "node_modules/require-from-string",
-            "to": "node_modules/require-from-string"
-          }
+            {
+                "from": "build/icon.png",
+                "to": "tray-icon.png"
+            },
+            {
+                "from": "scripts",
+                "to": "scripts",
+                "filter": [
+                    "setup-dependencies.sh",
+                    "setup-dependencies.ps1",
+                    "ai-worker-readonly-mcp.mjs"
+                ]
+            },
+            {
+                "from": "node_modules/@modelcontextprotocol/sdk",
+                "to": "node_modules/@modelcontextprotocol/sdk"
+            },
+            {
+                "from": "node_modules/zod",
+                "to": "node_modules/zod"
+            },
+            {
+                "from": "node_modules/zod-to-json-schema",
+                "to": "node_modules/zod-to-json-schema"
+            },
+            {
+                "from": "node_modules/ajv",
+                "to": "node_modules/ajv"
+            },
+            {
+                "from": "node_modules/ajv-formats",
+                "to": "node_modules/ajv-formats"
+            },
+            {
+                "from": "node_modules/fast-deep-equal",
+                "to": "node_modules/fast-deep-equal"
+            },
+            {
+                "from": "node_modules/fast-uri",
+                "to": "node_modules/fast-uri"
+            },
+            {
+                "from": "node_modules/json-schema-traverse",
+                "to": "node_modules/json-schema-traverse"
+            },
+            {
+                "from": "node_modules/json-schema-typed",
+                "to": "node_modules/json-schema-typed"
+            },
+            {
+                "from": "node_modules/require-from-string",
+                "to": "node_modules/require-from-string"
+            }
         ],
         "win": {
             "target": [

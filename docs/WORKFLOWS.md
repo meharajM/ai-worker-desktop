@@ -1,42 +1,29 @@
-# Common Workflows in AI-Worker
+# AI-Worker Workflows
 
-This guide outlines common tasks and workflows you can perform using **AI-Worker**.
+These workflows describe the current Tauri desktop app.
 
----
+## Read a project file
 
-## 1. Local File Extraction & Research
+1. Connect your local MCP host through **Settings → AI Agents**, then restart the host.
+2. Ask it to call `start_agent_task` with the active project path as `workspaceRoot` and `capabilities:["workspace"]`.
+3. Have it poll `get_agent_task` and return the answer with the source paths.
 
-This workflow allows you to drop research PDFs or spreadsheets into the workspace, extract contents, and compile structured notes using an LLM.
+Workspace reads are bounded to the granted root. Task prompts and file contents are not saved to AI-Worker chat or memory.
 
-### Steps:
-1. Drag and drop your files into the **Hub Chat** input area.
-2. Ensure the `filesystem` and `MarkItDown` MCP servers are active in **MCP Connections**.
-3. Type or speak your prompt:
-   > "Extract all key metrics from the attached sales PDF, format it into a clean Markdown table, and save it to a new file called sales_summary.md."
-4. The agent will read the file context, run the MarkItDown converter, format the table, and write the file back to your designated directory.
+## Research public pages
 
----
+1. Enable public research in AI-Worker Settings.
+2. Ask the host to pass `capabilities:["web"]` and request public research in the task.
+3. Review the sources in the returned result.
 
-## 2. Stealth Browser Automation
+Search terms and requested URLs leave the device. The host receives the fetched results and may use a remote model.
 
-Use this workflow to perform web research, take screenshots, or fill out web forms automatically.
+## Propose a file change
 
-### Steps:
-1. Ensure the `playwright` MCP server is connected.
-2. In the chat, issue a command:
-   > "Search Google for the latest stock price of Apple, extract the price value, take a screenshot of the search page, and save it in my workspace."
-3. The Playwright harness will launch an isolated browser session, navigate to Google, extract the target text, capture the screenshot, and save the file.
+1. Ask the host to request a specific file change inside the selected workspace.
+2. Review the destination, current contents, and proposed contents in the AI-Worker task window.
+3. Approve or decline the write.
 
----
+No write is applied before approval. A declined, expired, cancelled, or stale proposal is not written.
 
-## 3. Remote WhatsApp Approval Loops
-
-This workflow sets up a mobile communication link, allowing the agent to ask you for permission before executing a critical tool.
-
-### Steps:
-1. Go to **Hub Settings** and toggle **WhatsApp Integration** (if enabled/flagged).
-2. Scan the generated QR code with your WhatsApp app to authenticate the session.
-3. Start a long-running research or automation workflow on your desktop.
-4. When the agent reaches a step requiring explicit approval, it sends a WhatsApp message to your phone:
-   > *"The browser agent wants to submit the form at google.com. Do you approve? Reply YES or NO."*
-5. Replying `YES` from your phone prompts the desktop client to proceed automatically.
+The current Tauri app does not run browser automation, shell commands, voice workflows, or WhatsApp approvals. Those older workflows are not available in the supported installer.

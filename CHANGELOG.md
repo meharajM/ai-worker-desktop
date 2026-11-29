@@ -6,6 +6,17 @@ This project follows semantic versioning where practical. Until `1.0.0`, minor v
 
 ## [Unreleased]
 
+### Fixed
+
+- Default public web research to off and require an explicit saved opt-in.
+- Replace opaque host IDs and the empty task-activity message with work counts, grouped task states, and setup guidance.
+- Make terminal installers choose stable Tauri releases only; prereleases require an exact tag.
+- Update the MCP SDK, schema validator, Electron toolchain, and vulnerable transitive dependencies.
+- Check out the tagged source before assembling Tauri release artifacts.
+- Create stable release drafts for plain version tags and prerelease drafts only for suffixed tags.
+- Include model-install commands in every Tauri capability profile.
+- Reconcile user, security, installation, and architecture guides with the current Tauri app.
+
 ### Added
 
 - Open-source setup and usage documentation.
