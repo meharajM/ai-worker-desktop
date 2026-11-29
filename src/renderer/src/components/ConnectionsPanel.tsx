@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useEffect, useRef } from "react";
 import { Plus, Database, MessageCircle, CheckCircle, XCircle, Loader2 } from "lucide-react";
 import { useMcpStore, MCPServer } from "../stores/mcpStore";
 import { useChatStore } from "../stores/chatStore";
@@ -9,6 +9,7 @@ import { McpServerForm } from "./mcp/McpServerForm";
 import { McpRegistryBrowser } from "./mcp/McpRegistryBrowser";
 
 export function ConnectionsPanel() {
+  const formRef = useRef<HTMLDivElement>(null);
   const mcp = useMcpStore();
   const [showForm, setShowForm] = useState(false);
   const [editingServerId, setEditingServerId] = useState<string | null>(null);
@@ -17,6 +18,10 @@ export function ConnectionsPanel() {
   const { connectionState, openDialog } = useWhatsAppStore();
   const connectedMode = useSettingsStore((state) => state.privacyMode === 'connected');
   const waStatus = connectionState.status;
+
+  useEffect(() => {
+    if (showForm) formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [showForm, editingServerId]);
 
 
   // Refresh servers (handled automatically by Zustand reactivity)
@@ -42,8 +47,6 @@ export function ConnectionsPanel() {
   const handleEdit = (server: MCPServer) => {
     setEditingServerId(server.id);
     setShowForm(true);
-    // Scroll to top to see form
-    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   // Connect/disconnect server
@@ -116,7 +119,7 @@ Can you help me troubleshoot this?`;
   const editingServer = servers.find((s) => s.id === editingServerId) || null;
 
   return (
-    <div className="flex-1 min-w-0 p-6 overflow-y-auto">
+    <div className="flex-1 min-h-0 min-w-0 p-3 sm:p-5 lg:p-6 overflow-y-auto overscroll-contain">
 
       {connectedMode ? <>
       {/* ── WhatsApp Section ──────────────────────────────── */}
@@ -179,13 +182,13 @@ Can you help me troubleshoot this?`;
         <div className="mb-8 rounded-xl border border-[var(--color-border)] bg-[var(--color-card-elevated)] p-6">
           <h2 className="text-lg font-semibold">Local services</h2>
           <p className="mt-2 text-sm text-[var(--color-text-muted)]">
-            Connect on-device memory and workspace file tools here. Browser automation, WhatsApp, and custom MCP servers require Connected services.
+            Connect Chrome DevTools to use your running browser with the on-device model. WhatsApp and custom MCP servers require Connected services.
           </p>
         </div>
       )}
 
       {/* ── MCP Servers Section ───────────────────────────── */}
-      <div className="flex items-center justify-between mb-6">
+        <div className="flex flex-col gap-3 mb-6 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-xl font-bold">{connectedMode ? 'MCP Connections' : 'Local services'}</h2>
           <p className="text-sm text-white/40 mt-1">
@@ -202,7 +205,7 @@ Can you help me troubleshoot this?`;
               setShowForm(!showForm);
             }
           }}
-          className="flex items-center gap-2 px-4 py-2 bg-[var(--color-brand-teal)] text-white rounded-xl
+            className="flex min-h-10 shrink-0 items-center justify-center gap-2 px-4 py-2 bg-[var(--color-brand-teal)] text-white rounded-xl
                        hover:bg-[var(--color-brand-teal)]/90 transition-all shadow-lg shadow-[var(--color-brand-teal)]/20"
         >
           <Plus size={18} />
@@ -216,6 +219,7 @@ Can you help me troubleshoot this?`;
 
       {/* Add/Edit Server Form */}
       {connectedMode && showForm && (
+        <div ref={formRef}>
         <McpServerForm
           editingServer={editingServer}
           onSubmit={handleFormSubmit}
@@ -224,6 +228,7 @@ Can you help me troubleshoot this?`;
             setEditingServerId(null);
           }}
         />
+        </div>
       )}
 
       {connectedMode && (

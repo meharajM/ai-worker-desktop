@@ -13,11 +13,24 @@ const STORE_FILE: &str = "preferences.json";
 const STORE_KEY: &str = "preferences";
 const MAX_STORE_BYTES: u64 = 4 * 1024;
 
+fn default_allow_online_research() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ResourcePreset {
     LowImpact,
     Balanced,
+}
+
+impl ResourcePreset {
+    pub(crate) fn ollama_keep_alive(self) -> &'static str {
+        match self {
+            Self::LowImpact => "30s",
+            Self::Balanced => "5m",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, Serialize)]
@@ -49,8 +62,10 @@ pub struct Preferences {
     pub resource_preset: ResourcePreset,
     pub idle_policy: IdlePolicy,
     #[serde(default)]
-    pub theme: ThemePreference,
+    pub ollama_model: Option<String>,
     #[serde(default)]
+    pub theme: ThemePreference,
+    #[serde(default = "default_allow_online_research")]
     pub allow_online_research: bool,
 }
 
@@ -61,8 +76,9 @@ impl Default for Preferences {
             selected_profile_id: None,
             resource_preset: ResourcePreset::LowImpact,
             idle_policy: IdlePolicy::TaskEnd,
+            ollama_model: None,
             theme: ThemePreference::Dark,
-            allow_online_research: false,
+            allow_online_research: default_allow_online_research(),
         }
     }
 }
@@ -71,6 +87,13 @@ impl Preferences {
     pub fn validate(&self) -> Result<(), PreferenceError> {
         if self.schema_version != 1
             || self.selected_profile_id.is_some()
+            || self.ollama_model.as_ref().is_some_and(|model| {
+                model.is_empty()
+                    || model.len() > 128
+                    || !model
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || b"-_.:/".contains(&byte))
+            })
             || !matches!(
                 (self.resource_preset, self.idle_policy),
                 (ResourcePreset::LowImpact, IdlePolicy::TaskEnd)
@@ -193,6 +216,30 @@ mod tests {
     };
     use tauri_plugin_store::StoreExt;
 
+    #[test]
+    fn resource_presets_set_distinct_ollama_idle_windows() {
+        assert_eq!(ResourcePreset::LowImpact.ollama_keep_alive(), "30s");
+        assert_eq!(ResourcePreset::Balanced.ollama_keep_alive(), "5m");
+    }
+
+    #[test]
+    fn selected_local_model_roundtrips_and_rejects_non_model_values() {
+        let selected = Preferences {
+            ollama_model: Some("gemma4:e2b".into()),
+            ..Preferences::default()
+        };
+        selected.validate().unwrap();
+        let decoded: Preferences =
+            serde_json::from_str(&serde_json::to_string(&selected).unwrap()).unwrap();
+        assert_eq!(decoded, selected);
+
+        let invalid = Preferences {
+            ollama_model: Some("gemma4: e2b".into()),
+            ..Preferences::default()
+        };
+        assert!(invalid.validate().is_err());
+    }
+
     struct TestDirectory(PathBuf);
 
     impl Drop for TestDirectory {
@@ -229,7 +276,9 @@ mod tests {
         let path = store_path(&app);
 
         assert!(!path.exists());
-        assert_eq!(get(app.handle()).unwrap(), Preferences::default());
+        let preferences = get(app.handle()).unwrap();
+        assert!(preferences.allow_online_research);
+        assert_eq!(preferences, Preferences::default());
         assert!(
             !path.exists(),
             "a read must not create the preferences file"
@@ -238,14 +287,21 @@ mod tests {
     }
 
     #[test]
-    fn preferences_without_online_research_field_remain_local_only() {
+    fn preferences_without_online_research_field_default_to_enabled() {
         let preferences: Preferences = serde_json::from_str(
             r#"{"schemaVersion":1,"selectedProfileId":null,"resourcePreset":"lowImpact","idlePolicy":"taskEnd"}"#,
         )
         .unwrap();
-        assert!(!preferences.allow_online_research);
+        assert!(preferences.allow_online_research);
+        assert_eq!(preferences.ollama_model, None);
         assert_eq!(preferences.theme, ThemePreference::Dark);
         preferences.validate().unwrap();
+
+        let disabled: Preferences = serde_json::from_str(
+            r#"{"schemaVersion":1,"selectedProfileId":null,"resourcePreset":"lowImpact","idlePolicy":"taskEnd","allowOnlineResearch":false}"#,
+        )
+        .unwrap();
+        assert!(!disabled.allow_online_research);
     }
 
     #[test]

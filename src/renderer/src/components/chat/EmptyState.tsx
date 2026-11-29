@@ -38,10 +38,10 @@ export function EmptyState({ llmReady, onOpenSettings, onOpenAgentSettings }: Em
   }, [isConnected, whatsappEnabled, setWhatsAppEnabled])
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-full max-w-4xl mx-auto w-full pt-8 pb-32">
+    <div className="flex flex-col items-center justify-center min-h-full max-w-3xl mx-auto w-full px-1 pt-5 pb-8 sm:pt-8 sm:pb-12">
 
       {/* System Active Badge */}
-      <div className="mb-8">
+      <div className="mb-5">
         <StatusBadge
           variant={llmReady ? 'active' : 'warning'}
           label={llmReady ? 'Model ready' : 'Model setup needed'}
@@ -50,24 +50,21 @@ export function EmptyState({ llmReady, onOpenSettings, onOpenAgentSettings }: Em
       </div>
 
       {/* Greeting */}
-      <div className="text-center mb-6">
-        <h1 className="text-[var(--text-4xl)] md:text-[var(--text-3xl)] font-[var(--font-weight-bold)] tracking-tight text-[var(--color-text-primary)] mb-2">
-          Hey!
+      <div className="text-center mb-3">
+        <h1 className="text-2xl sm:text-[var(--text-3xl)] font-[var(--font-weight-semibold)] tracking-tight text-[var(--color-text-primary)]">
+          Start a project handoff
         </h1>
-        <h2 className="text-[var(--text-4xl)] md:text-[var(--text-3xl)] font-[var(--font-weight-bold)] tracking-tight text-[var(--color-text-primary)]">
-          What's on your mind?
-        </h2>
       </div>
 
       {/* Subtitle */}
-      <p className="text-[var(--color-text-secondary)] text-[var(--text-base)] text-center max-w-2xl mb-8">
+      <p className="text-[var(--color-text-secondary)] text-sm sm:text-[var(--text-base)] text-center max-w-2xl mb-5">
         {llmReady
-          ? <>Your Co-Worker is ready. Delegate tasks across connected systems right here or press <span className="font-[var(--font-family-mono)] bg-[var(--color-surface)] px-1 py-0.5 rounded text-[var(--color-text-primary)] text-[var(--text-sm)]">Cmd+K</span> to quickly search.</>
+          ? <>Describe the task and workspace. AI-Worker tracks progress and asks before writing files. Press <span className="font-[var(--font-family-mono)] bg-[var(--color-surface)] px-1 py-0.5 rounded text-[var(--color-text-primary)] text-[var(--text-sm)]">Cmd+K</span> to search.</>
           : <>AI-Worker needs a model before it can answer. Configure Ollama or download and load an on-device model in Settings. Local-only chat stays on this device.</>}
       </p>
 
       {!llmReady && onOpenSettings && (
-        <div className="mb-8 flex flex-wrap items-center justify-center gap-3">
+        <div className="mb-4 flex flex-wrap items-center justify-center gap-2">
           <button
             type="button"
             onClick={onOpenSettings}
@@ -91,7 +88,7 @@ export function EmptyState({ llmReady, onOpenSettings, onOpenAgentSettings }: Em
         <button
           type="button"
           onClick={onOpenAgentSettings}
-          className="mb-8 rounded-lg border border-[var(--color-border)] px-4 py-2 text-sm font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-surface)]"
+          className="mb-4 min-h-10 rounded-lg border border-[var(--color-border)] px-4 py-2 text-sm font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-surface)]"
         >
           Connect an AI agent
         </button>

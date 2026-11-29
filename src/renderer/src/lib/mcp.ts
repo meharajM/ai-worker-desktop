@@ -439,6 +439,8 @@ export function parseTabIdFromResult(toolResult: { result: unknown }): number | 
       if (id !== undefined) return id;
     } catch {
       const text = (resAny.content[0] as Record<string, unknown>).text as string;
+      const selectedPage = text.match(/^\s*(\d+):.*\[selected\]\s*$/im);
+      if (selectedPage) return Number(selectedPage[1]);
       const match = text.match(/(?:pageId|tabId|Page ID)\s*[:=]\s*(\d+)/i);
       if (match) return Number(match[1]);
     }

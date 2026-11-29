@@ -23,10 +23,10 @@ export const FileChangeReview = ({ external }: { external?: ExternalReview }) =>
     if (!external) return <ChatFileChangeReview />
     const proposal = JSON.parse(external.detail) as { file: string; previous: string | null; proposed: string }
     return <section aria-label="Review pending external file write">
-        <h3 className="font-semibold break-all">{proposal.file}</h3>
+        <h3 className="font-semibold break-all text-[var(--color-text-primary)]">{proposal.file}</h3>
         {[['Current content', proposal.previous ?? '(new file)'], ['Proposed content', proposal.proposed]].map(([label, content]) =>
-            <div key={label} className="mt-3"><h4>{label}</h4>
-                <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded border p-2">{content}</pre>
+            <div key={label} className="mt-3"><h4 className="text-xs font-medium text-[var(--color-text-muted)]">{label}</h4>
+                <pre className="mt-1 max-h-40 overflow-auto overscroll-contain whitespace-pre-wrap break-all rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-2 text-xs">{content}</pre>
             </div>)}
         <div className="flex gap-3 mt-4">
             <button className="rounded border px-3 py-2" onClick={external.onReject}>Reject file change</button>
@@ -89,14 +89,13 @@ const ChatFileChangeReview: React.FC = () => {
     if (changes.length === 0) return null
 
     return (
-        <div className="fixed bottom-4 right-4 z-50 w-[30rem] max-w-[calc(100vw-1.5rem)]">
-            <div className="overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-card-elevated)] shadow-2xl">
-                <div className="border-b border-[var(--color-border)] bg-gradient-to-r from-amber-400/15 to-transparent px-4 py-3">
+        <section aria-label="Pending file write approvals" className="fixed bottom-3 right-3 z-50 w-[min(32rem,calc(100vw-1.5rem))] max-h-[calc(100vh-1.5rem)] overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-card-elevated)] shadow-2xl">
+                <div className="border-b border-[var(--color-border)] px-4 py-3">
                     <div className="flex items-center gap-2">
-                        <AlertTriangle className="h-4 w-4 text-amber-300" />
+                        <AlertTriangle className="h-4 w-4 text-[var(--color-warning)]" />
                         <div className="flex-1">
                             <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">
-                                Review Pending File Writes
+                                Review file changes
                             </h3>
                             <p className="text-[11px] text-[var(--color-text-muted)]">
                                 {changes.length} change{changes.length === 1 ? '' : 's'} waiting for approval
@@ -113,14 +112,14 @@ const ChatFileChangeReview: React.FC = () => {
                     </div>
                 </div>
 
-                <div className="max-h-[68vh] space-y-3 overflow-y-auto p-3">
+                <div className="min-h-0 max-h-[calc(100vh-7rem)] overflow-y-auto overscroll-contain px-3">
                     {sortedChanges.map(change => (
                         <div
                             key={change.id}
-                            className="rounded-xl border border-[var(--color-border)] bg-[var(--color-card)] p-3"
+                            className="border-b border-[var(--color-border)] py-3 last:border-b-0"
                         >
                             <div className="flex items-start gap-3">
-                                <div className="mt-0.5 rounded-lg bg-[var(--color-surface)] p-2">
+                                <div className="mt-0.5 rounded-md bg-[var(--color-surface)] p-2">
                                     <FileText className="h-4 w-4 text-[var(--color-text-muted)]" />
                                 </div>
                                 <div className="flex-1 min-w-0">
@@ -154,7 +153,7 @@ const ChatFileChangeReview: React.FC = () => {
 
                             {change.content && (
                                 <div className="mt-3 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-2 font-mono text-[11px] leading-4 text-[var(--color-text-secondary)]">
-                                    <pre className="max-h-28 overflow-auto whitespace-pre-wrap break-all">
+                                    <pre className="max-h-28 overflow-auto overscroll-contain whitespace-pre-wrap break-all">
                                         {change.content.substring(0, 320)}
                                         {change.content.length > 320 && '...'}
                                     </pre>
@@ -164,7 +163,7 @@ const ChatFileChangeReview: React.FC = () => {
                             <div className="mt-3 flex gap-2">
                                 <button
                                     onClick={() => handleApprove(change.id)}
-                                    className="flex-1 rounded-md border border-emerald-500/35 bg-emerald-500/20 px-3 py-2 text-xs font-medium text-emerald-100 transition hover:bg-emerald-500/30"
+                                    className="flex min-h-10 flex-1 items-center justify-center rounded-md border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] px-3 py-2 text-xs font-medium text-[var(--color-success)] transition hover:bg-[var(--color-success)]/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]"
                                 >
                                     <span className="inline-flex items-center gap-1">
                                         <Check className="h-3.5 w-3.5" />
@@ -173,7 +172,7 @@ const ChatFileChangeReview: React.FC = () => {
                                 </button>
                                 <button
                                     onClick={() => handleReject(change.id)}
-                                    className="flex-1 rounded-md border border-red-500/35 bg-red-500/20 px-3 py-2 text-xs font-medium text-red-100 transition hover:bg-red-500/30"
+                                    className="flex min-h-10 flex-1 items-center justify-center rounded-md border border-[var(--color-error)]/35 bg-[var(--color-error-bg)] px-3 py-2 text-xs font-medium text-[var(--color-error)] transition hover:bg-[var(--color-error)]/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]"
                                 >
                                     <span className="inline-flex items-center gap-1">
                                         <X className="h-3.5 w-3.5" />
@@ -184,7 +183,6 @@ const ChatFileChangeReview: React.FC = () => {
                         </div>
                     ))}
                 </div>
-            </div>
-        </div>
+        </section>
     )
 }

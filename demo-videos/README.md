@@ -1,23 +1,33 @@
-# AI-Worker install demo videos
+# AI-Worker install demos
 
-## Planned clips
+The macOS clips use the public unsigned prerelease [tauri-v0.1.5](https://github.com/meharajM/ai-worker-desktop/releases/tag/tauri-v0.1.5).
 
-1. **macOS developer install** — run the public curl installer, verify the download, then open AI-Worker.
-2. **macOS GUI install** — open the DMG, copy AI-Worker to Applications, launch it, and finish first-run setup.
-3. **Windows developer install** — run the PowerShell installer, verify the download, then open AI-Worker.
-4. **Windows GUI install** — run the Windows installer in UTM, then launch AI-Worker and finish first-run setup.
+## Clips
 
-## Recording status
+- `macos-developer-install.mp4` — public `curl` installer, checksum verification, then app and agent setup.
+- `macos-dmg-install.mp4` — open the macOS DMG, copy AI-Worker to Applications, then review the agent list.
+- Windows clips will be added after both macOS clips are complete.
 
-- The local macOS Apple Silicon DMG is available at `src-tauri/target/release/bundle/dmg/AI-Worker_0.1.2_aarch64.dmg`.
-- The public curl installers require a published `tauri-v*` release. No Tauri release is published yet, so a successful curl install cannot currently be recorded honestly.
-- No Windows installer `.exe` is available locally. The existing x86_64 UTM Windows VM remains on “Starting Windows” after resume; the second VM has no guest disk image.
-- Removable-volume access was approved. AI-Worker v0.1.2 Settings reports “No certified model profiles are available yet” and “No model candidate is exposed in this build,” so a successful chat setup/use clip cannot be recorded.
+Both files are silent 1080p walkthroughs assembled from captured installation screens and app screenshots.
 
-No demo clips were recorded. No clip will be marked final until its shown installation succeeds from the stated installer path and, for the usage clip, the app completes a real local chat.
+## Install commands
 
-## Needed to record the four clips
+macOS / Linux developer install:
 
-- Publish a separate-channel `tauri-v*` prerelease with macOS and Windows installer assets before recording either curl flow or the macOS DMG flow from the public release path.
-- Provide a Windows 10/11 UTM guest that reaches its desktop and a Windows installer asset before recording the Windows flow.
-- Include a certified model profile and model artifact in the app build or provide a compatible local model before recording first-run setup and chat.
+```sh
+curl -fsSL https://raw.githubusercontent.com/meharajM/ai-worker-desktop/main/scripts/install.sh | bash
+```
+
+Windows developer install:
+
+```powershell
+irm https://raw.githubusercontent.com/meharajM/ai-worker-desktop/main/scripts/install.ps1 | iex
+```
+
+GUI users can download the macOS DMG or Windows setup EXE from the same prerelease.
+
+## Recording notes
+
+- The `curl` install and app launch were verified earlier on this Mac. The DMG copy to `/Applications` completed. Reopening the copied app then crashed in macOS startup; the crash cause is unknown. The DMG clip uses the real Finder install frames and the previously captured v0.1.5 agent screen.
+- Gemma 3 1B was detected locally, but the app reported less free memory than its 2 GB setup threshold during the recording. The clips do not claim a successful local chat.
+- Windows is last by request. Its UTM guest was previously stuck in Windows OOBE and is not yet ready to record.

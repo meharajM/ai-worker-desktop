@@ -32,7 +32,7 @@ pub(crate) const TEMPLATE_SHA256: &str =
 pub(crate) const MODEL_DISK_REQUIREMENT: u64 = MODEL_SIZE * 2;
 const START_TIMEOUT: Duration = Duration::from_secs(60);
 const INFERENCE_TIMEOUT: Duration = Duration::from_secs(60);
-const OLLAMA_INFERENCE_TIMEOUT: Duration = Duration::from_secs(110);
+const OLLAMA_INFERENCE_TIMEOUT: Duration = Duration::from_secs(300);
 const OLLAMA_PULL_TIMEOUT: Duration = Duration::from_secs(2 * 60 * 60);
 const MAX_PROMPT_LENGTH: usize = 8_000;
 const MAX_REPLY_BYTES: usize = 64 * 1024;
@@ -127,7 +127,7 @@ impl ModelRuntime {
         }
     }
 
-    pub fn is_ready(&self) -> bool {
+    pub fn is_ready<R: Runtime>(&self, app: &AppHandle<R>) -> bool {
         if self.shutting_down.load(Ordering::Acquire) {
             return false;
         }
@@ -136,7 +136,10 @@ impl ModelRuntime {
                 matches!(server.child.try_wait(), Ok(None)) && authenticated_models(server)
             })
         });
-        llama_ready || ollama_runtime_ready()
+        let preferred_model = crate::preferences::get(app)
+            .ok()
+            .and_then(|preferences| preferences.ollama_model);
+        llama_ready || ollama_runtime_ready(preferred_model.as_deref())
     }
 
     pub fn infer<R: Runtime>(
@@ -179,7 +182,21 @@ impl ModelRuntime {
         };
         check_cancelled(cancelled)?;
         self.check_running()?;
-        let ollama = infer_ollama(prompt, cancelled, structured_output)?;
+        let saved_preferences = crate::preferences::get(app).ok();
+        let keep_alive = saved_preferences
+            .as_ref()
+            .map(|preferences| preferences.resource_preset.ollama_keep_alive())
+            .unwrap_or_else(|| crate::preferences::ResourcePreset::LowImpact.ollama_keep_alive());
+        let preferred_model = saved_preferences
+            .as_ref()
+            .and_then(|preferences| preferences.ollama_model.as_deref());
+        let ollama = infer_ollama(
+            prompt,
+            cancelled,
+            structured_output,
+            keep_alive,
+            preferred_model,
+        )?;
         check_cancelled(cancelled)?;
         if let Some(result) = ollama {
             return Ok(result);
@@ -892,7 +909,7 @@ fn selected_ollama_model(
     Ok(installed.into_iter().next())
 }
 
-fn ollama_catalog_model() -> Result<Option<String>, &'static str> {
+fn ollama_catalog_model(preferred_model: Option<&str>) -> Result<Option<String>, &'static str> {
     let catalog = match ollama_request(
         "GET",
         "/api/tags",
@@ -907,7 +924,9 @@ fn ollama_catalog_model() -> Result<Option<String>, &'static str> {
             return Err("Ollama local model catalog is unavailable. No cloud fallback was used.")
         }
     };
-    let requested = std::env::var(OLLAMA_MODEL_ENV).ok();
+    let requested = preferred_model
+        .map(str::to_owned)
+        .or_else(|| std::env::var(OLLAMA_MODEL_ENV).ok());
     selected_ollama_model(&catalog, requested.as_deref())
 }
 
@@ -956,8 +975,8 @@ pub(crate) fn pull_ollama_model(model: &str, cancelled: &AtomicBool) -> Result<(
     Ok(())
 }
 
-fn ollama_runtime_ready() -> bool {
-    let Ok(Some(selected)) = ollama_catalog_model() else {
+fn ollama_runtime_ready(preferred_model: Option<&str>) -> bool {
+    let Ok(Some(selected)) = ollama_catalog_model(preferred_model) else {
         return false;
     };
     let Ok(status) = ollama_request(
@@ -988,15 +1007,36 @@ fn ollama_model_is_loaded(status: &serde_json::Value, selected: &str) -> bool {
         })
 }
 
+fn planner_action_schema() -> serde_json::Value {
+    serde_json::json!({
+        "type": "object",
+        "properties": {
+            "tool": {
+                "type": "string",
+                "enum": ["list", "read", "search", "write", "web_read", "web_search", "ask_parent", "final"]
+            },
+            "path": { "type": "string" },
+            "query": { "type": "string" },
+            "content": { "type": "string" },
+            "question": { "type": "string" },
+            "url": { "type": "string" }
+        },
+        "required": ["tool"],
+        "additionalProperties": false
+    })
+}
+
 fn ollama_generation_request(
     model: &str,
     prompt: &str,
     structured_output: bool,
+    keep_alive: &str,
 ) -> serde_json::Value {
     let mut request = serde_json::json!({
         "model": model,
         "prompt": prompt,
         "stream": false,
+        "keep_alive": keep_alive,
         // Leave enough room for models that still emit hidden reasoning even
         // when their explicit thinking mode is disabled. The bridge returns
         // only `response`, so this budget bounds user-visible output as well.
@@ -1005,11 +1045,11 @@ fn ollama_generation_request(
     // Qwen's default reasoning stream can consume the bounded generation
     // budget without producing user-facing text or a structured tool action.
     // Ollama ignores this for models without an explicit thinking mode.
-    if model.starts_with("qwen3") {
+    if model.starts_with("qwen3") || (structured_output && model.starts_with("gemma4")) {
         request["think"] = serde_json::Value::Bool(false);
     }
     if structured_output {
-        request["format"] = serde_json::Value::String("json".into());
+        request["format"] = planner_action_schema();
     }
     request
 }
@@ -1018,11 +1058,13 @@ fn infer_ollama(
     prompt: &str,
     cancelled: Option<&AtomicBool>,
     structured_output: bool,
+    keep_alive: &str,
+    preferred_model: Option<&str>,
 ) -> Result<Option<LocalInferenceResult>, &'static str> {
-    let Some(model) = ollama_catalog_model()? else {
+    let Some(model) = ollama_catalog_model(preferred_model)? else {
         return Ok(None);
     };
-    let body = ollama_generation_request(&model, prompt, structured_output).to_string();
+    let body = ollama_generation_request(&model, prompt, structured_output, keep_alive).to_string();
     let response = ollama_request(
         "POST",
         "/api/generate",
@@ -1237,10 +1279,15 @@ mod tests {
             serde_json::from_str(&completion_body_json("Return one action.").unwrap()).unwrap();
         assert_eq!(llama["response_format"]["type"], "json_object");
 
-        let ollama = ollama_generation_request("gemma3:1b", "Return one action.", true);
-        assert_eq!(ollama["format"], "json");
+        let ollama = ollama_generation_request("gemma3:1b", "Return one action.", true, "30s");
+        assert_eq!(ollama["format"], planner_action_schema());
+        assert_eq!(ollama["keep_alive"], "30s");
+        assert!(ollama.get("think").is_none());
+        let gemma4 = ollama_generation_request("gemma4:e2b", "Return one action.", true, "30s");
+        assert_eq!(gemma4["format"], planner_action_schema());
+        assert_eq!(gemma4["think"], false);
         assert!(
-            ollama_generation_request("gemma3:1b", "Answer normally.", false)
+            ollama_generation_request("gemma3:1b", "Answer normally.", false, "5m")
                 .get("format")
                 .is_none()
         );
@@ -1279,6 +1326,7 @@ mod tests {
             "models": [
                 { "name": "qwen3-vl:4b", "capabilities": ["completion", "tools"] },
                 { "name": "gemma3:1b", "capabilities": ["completion"] },
+                { "name": "gemma4:e2b", "capabilities": ["completion", "vision", "tools"] },
                 { "name": "nomic-embed-text:latest", "capabilities": ["embedding"] },
                 { "name": "kimi-k2:1t-cloud", "remote_model": "kimi-k2:1t", "remote_host": "https://ollama.com:443" },
                 { "name": "hosted:latest", "remote_host": "https://example.invalid" },
@@ -1288,7 +1336,11 @@ mod tests {
 
         assert_eq!(
             local_model_names(&catalog).unwrap(),
-            vec!["gemma3:1b".to_owned(), "qwen3-vl:4b".to_owned()]
+            vec![
+                "gemma3:1b".to_owned(),
+                "gemma4:e2b".to_owned(),
+                "qwen3-vl:4b".to_owned()
+            ]
         );
         assert_eq!(
             selected_ollama_model(&catalog, None).unwrap(),
@@ -1297,6 +1349,10 @@ mod tests {
         assert_eq!(
             selected_ollama_model(&catalog, Some("qwen3-vl:4b")).unwrap(),
             Some("qwen3-vl:4b".to_owned())
+        );
+        assert_eq!(
+            selected_ollama_model(&catalog, Some("gemma4:e2b")).unwrap(),
+            Some("gemma4:e2b".to_owned())
         );
         assert_eq!(
             selected_ollama_model(&catalog, Some("kimi-k2:1t-cloud")),
@@ -1350,13 +1406,15 @@ mod tests {
 
     #[test]
     fn ollama_qwen_request_disables_hidden_reasoning_for_bounded_tool_output() {
-        let request = ollama_generation_request("qwen3-vl:4b", "Return JSON.", false);
+        let request = ollama_generation_request("qwen3-vl:4b", "Return JSON.", false, "30s");
         assert_eq!(request["think"], false);
+        assert_eq!(request["keep_alive"], "30s");
         assert_eq!(request["options"]["num_predict"], 512);
         assert_eq!(request["stream"], false);
 
-        let other_model = ollama_generation_request("gemma3:4b", "Return text.", false);
+        let other_model = ollama_generation_request("gemma3:4b", "Return text.", false, "5m");
         assert!(other_model.get("think").is_none());
+        assert_eq!(other_model["keep_alive"], "5m");
 
         let thinking_only = serde_json::json!({
             "response": "",

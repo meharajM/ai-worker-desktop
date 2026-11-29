@@ -5,6 +5,7 @@
 const { _electron: electron } = require('playwright');
 delete process.env.ELECTRON_RUN_AS_NODE; const path = require('path');
 const fs = require('fs');
+const os = require('os');
 
 const SCREENSHOT_DIR = path.join(__dirname, 'screenshots');
 
@@ -36,6 +37,7 @@ const SCREENSHOT_DIR = path.join(__dirname, 'screenshots');
     console.log('Using electron execPath:', execPath);
 
     let electronApp;
+    const testUserDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-worker-speech-e2e-'));
     try {
         console.log('🚀 Launching Electron...');
         electronApp = await electron.launch({
@@ -47,7 +49,8 @@ const SCREENSHOT_DIR = path.join(__dirname, 'screenshots');
                 '--disable-dev-shm-usage',
                 '--use-fake-device-for-media-stream',
                 '--use-fake-ui-for-media-stream',
-                '--window-size=1200,800'
+                '--window-size=1200,800',
+                `--user-data-dir=${testUserDataDir}`
             ],
             timeout: 120000,
             env: {
@@ -101,12 +104,13 @@ const SCREENSHOT_DIR = path.join(__dirname, 'screenshots');
 
         // Ensure we are in Chat view
         const chatNav = window.locator('button[title="Chat"]:visible, button[title="Hub Chat"]:visible').first();
-        await chatNav.click();
+        if (await chatNav.count()) await chatNav.click();
         await window.waitForTimeout(2000);
 
         // Wait for app to initialize
         console.log('⏳ Waiting for app UI to be ready...');
-        await window.locator('button[title="Start Voice Mode"]').waitFor({ state: 'visible', timeout: 30000 }).catch(() => { });
+        await window.locator('button[title="Start Voice Mode"], button[aria-label="Voice input unavailable"]')
+            .first().waitFor({ state: 'visible', timeout: 30000 });
         await window.waitForTimeout(2000);
         await window.screenshot({ path: path.join(SCREENSHOT_DIR, 'speech-test-start.png') });
         console.log('📸 Initial state captured');
@@ -114,12 +118,12 @@ const SCREENSHOT_DIR = path.join(__dirname, 'screenshots');
         // --- TEST 1: Verify Speech Recognition Support Detection ---
         console.log('\n--- Test 1: Speech Recognition Support ---');
 
-        const micLocator = window.locator('button[title="Start Voice Mode"]');
+        const micLocator = window.locator('button[title="Start Voice Mode"], button[aria-label="Voice input unavailable"]').first();
         await micLocator.waitFor({ state: 'visible', timeout: 15000 });
         console.log('✅ Microphone button found');
 
         // Check if it's enabled (speech is supported)
-        const isDisabled = await micLocator.getAttribute('disabled');
+        const isDisabled = await micLocator.isDisabled();
         if (!isDisabled) {
             console.log('✅ Microphone button is enabled');
         } else {
@@ -262,9 +266,13 @@ const SCREENSHOT_DIR = path.join(__dirname, 'screenshots');
         await window.waitForTimeout(500);
 
         // 3. Select a Different Model (e.g. Hindi)
-        const modelSelect = window.locator('select');
-        await modelSelect.selectOption('hi');
-        console.log('✅ Selected Hindi model');
+        const modelSelect = window.locator('select:not(#settings-section)').first();
+        if (await modelSelect.isEnabled()) {
+            await modelSelect.selectOption('hi');
+            console.log('✅ Selected Hindi model');
+        } else {
+            console.log('ℹ️ Skipping voice model selection (unavailable in secure runtime)');
+        }
 
         // Wait for state to persist
         await window.waitForTimeout(1000);
@@ -287,8 +295,15 @@ const SCREENSHOT_DIR = path.join(__dirname, 'screenshots');
 
         // 6. Verify Model is used in Speech Hook
         const finalMicButton = window.locator('button[title="Start Voice Mode"]');
-        await finalMicButton.click();
-        await window.waitForTimeout(2000);
+        if (await finalMicButton.isVisible().catch(() => false)) {
+            await finalMicButton.click();
+            await window.waitForTimeout(2000);
+        } else {
+            const unavailableButton = window.locator('button[aria-label="Voice input unavailable"]');
+            await unavailableButton.waitFor({ state: 'visible', timeout: 5000 });
+            if (!(await unavailableButton.isDisabled())) throw new Error('Unavailable voice control should be disabled in the secure runtime');
+            console.log('✅ Voice remains accessibly disabled by the secure runtime');
+        }
 
         // Check for download notification or target model in logs/console
         // Since we are using fake media, it might trigger a download if Hindi isn't local
@@ -333,5 +348,6 @@ const SCREENSHOT_DIR = path.join(__dirname, 'screenshots');
         process.exit(1);
     } finally {
         await electronApp.close();
+        fs.rmSync(testUserDataDir, { recursive: true, force: true });
     }
 })();

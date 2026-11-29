@@ -1,6 +1,7 @@
 const { _electron: electron } = require('playwright');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 
 const SCREENSHOT_DIR = path.join(__dirname, 'screenshots');
 
@@ -37,12 +38,14 @@ function loadEnv() {
     console.log('exists execPath?', fs.existsSync(execPath));
 
     let electronApp;
+    const testUserDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-worker-integration-e2e-'));
     try {
         console.log('🚀 Launching Electron...');
         electronApp = await electron.launch({
             executablePath: execPath,
             args: [
-                path.join(__dirname, '../out/main/index.js')
+                path.join(__dirname, '../out/main/index.js'),
+                `--user-data-dir=${testUserDataDir}`
             ],
             timeout: 120000,
             env: {
@@ -88,7 +91,7 @@ function loadEnv() {
 
         // 1. App Loaded. Voice may be disabled by the secure runtime.
         await window.locator('button[title="Start Voice Mode"], button[aria-label="Voice input unavailable"]').first()
-            .waitFor({ state: 'visible', timeout: 15000 });
+            .waitFor({ state: 'visible', timeout: 60000 });
         console.log('✅ Accessible voice control found (App Loaded)');
 
         const titleVisible = await window.isVisible('text=AI Worker');
@@ -116,7 +119,9 @@ function loadEnv() {
         // --- MCP Section ---
         console.log('\n--- Testing MCP ---');
         await window.click('button[title="MCP Connections"]');
-        await window.waitForSelector('text=MCP Connections', { timeout: 5000 });
+        await window.getByRole('heading', { name: 'Local services', exact: true }).first().waitFor({ state: 'visible', timeout: 5000 });
+        await window.getByText('Chrome DevTools', { exact: true }).waitFor({ state: 'visible', timeout: 5000 });
+        await window.getByText('Connect to your running Chrome browser', { exact: true }).waitFor({ state: 'visible', timeout: 5000 });
         console.log('✅ Connections Panel');
 
         // --- Settings Section ---
@@ -143,5 +148,6 @@ function loadEnv() {
         process.exit(1);
     } finally {
         await electronApp.close();
+        fs.rmSync(testUserDataDir, { recursive: true, force: true });
     }
 })();

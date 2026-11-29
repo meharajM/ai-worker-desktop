@@ -74,7 +74,7 @@ export function McpServerCard({
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-3">
             <h3 className="font-[var(--font-weight-medium)] text-[var(--color-text-primary)] truncate">
-              {server.name}
+              {server.name === 'chrome-devtools' ? 'Chrome DevTools' : server.name}
             </h3>
             {server.connected ? (
               <StatusBadge variant="success" label="Active" animated />
@@ -84,8 +84,10 @@ export function McpServerCard({
               <span className="text-[var(--text-xs)] text-[var(--color-text-dim)]">Offline</span>
             )}
           </div>
-          <p className="text-[var(--text-xs)] text-[var(--color-text-muted)] mt-0.5 truncate font-[var(--font-family-mono)]">
-            {server.type === "stdio"
+          <p className={`text-[var(--text-xs)] text-[var(--color-text-muted)] mt-0.5 truncate ${server.name === 'chrome-devtools' ? '' : 'font-[var(--font-family-mono)]'}`}>
+            {server.name === 'chrome-devtools'
+              ? 'Connect to your running Chrome browser'
+              : server.type === "stdio"
               ? `${server.command} ${(server.args || []).join(" ")}`
               : server.url}
           </p>
@@ -106,6 +108,7 @@ export function McpServerCard({
             size="sm"
             onClick={onToggleConnection}
             disabled={isConnecting}
+            aria-label={`${server.connected ? 'Disconnect from' : 'Connect to'} ${server.name === 'chrome-devtools' ? 'Chrome DevTools' : server.name}`}
             className={server.connected 
               ? 'text-[var(--color-error)] hover:bg-[var(--color-error)]/10' 
               : 'text-[var(--color-success)] hover:bg-[var(--color-success)]/10'
@@ -115,7 +118,12 @@ export function McpServerCard({
             {isConnecting ? (
               <Loader2 size={18} className="animate-spin" />
             ) : (
-              <Power size={18} />
+              <>
+                <Power size={18} />
+                {server.name === 'chrome-devtools' && (
+                  <span>{server.connected ? 'Disconnect' : 'Connect Chrome'}</span>
+                )}
+              </>
             )}
           </Button>
 
@@ -176,12 +184,18 @@ export function McpServerCard({
             <div className="p-4 space-y-4">
               {server.name === 'chrome-devtools' && (
                 <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-[var(--text-xs)] text-[var(--color-text-muted)] leading-relaxed">
-                  Requires Chrome 144+. Enable Remote Debugging at <code>chrome://inspect/#remote-debugging</code>, then connect here and approve Chrome’s prompt. Agents use your active Chrome profile, including signed-in sessions. Page content is passed to the selected model; local-only mode uses on-device inference, while connected mode may use a cloud model. Chrome remains visible, so headless mode is unavailable while connected.
+                  <p className="font-medium text-[var(--color-text-primary)]">Connect your Chrome browser</p>
+                  <ol className="mt-2 list-decimal space-y-1 pl-5">
+                    <li>Use Chrome 144 or newer. In Chrome, open <code>chrome://inspect/#remote-debugging</code>.</li>
+                    <li>Turn on <strong>Remote debugging</strong>.</li>
+                    <li>Return here, click <strong>Connect Chrome</strong>, then approve Chrome’s prompt.</li>
+                  </ol>
+                  <p className="mt-2">AI-Worker uses your open Chrome profile, including signed-in sessions. Page content goes to the model you selected. Local-only mode uses your on-device model; connected mode may use a cloud model. Keep Chrome open while using it.</p>
                 </div>
               )}
               <p className="text-[var(--color-text-muted)] text-[var(--text-xs)]">
                 {server.name === 'chrome-devtools'
-                  ? 'Connect explicitly to attach this app to the currently running Chrome session.'
+                  ? 'Chrome asks for permission before AI-Worker can access the browser.'
                   : 'Connect this service explicitly when needed. Connections are never restored on startup.'}
               </p>
 

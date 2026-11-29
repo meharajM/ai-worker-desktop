@@ -16,6 +16,7 @@
  */
 
 import React, { useState, useEffect, useRef } from "react";
+import { MessageSquare, Network, Settings as SettingsIcon } from "lucide-react";
 import { VoiceInput } from "./components/VoiceInput";
 import { ChatView } from "./components/ChatView";
 import { ConnectionsPanel } from "./components/ConnectionsPanel";
@@ -144,7 +145,7 @@ function App() {
   // ── Render ────────────────────────────────────────────────────────────────
   return (
     <ExperimentProvider>
-    <div className="flex h-screen bg-[var(--color-bg-dark)] text-[var(--color-text-primary)] font-sans overflow-hidden">
+    <div className="flex h-full min-h-0 min-w-0 bg-[var(--color-bg-dark)] text-[var(--color-text-primary)] font-sans overflow-hidden">
       <CommandPalette onViewChange={handleViewChange} />
       {!dependenciesResolved && <MissingDependenciesScreen onResolved={() => setDependenciesResolved(true)} />}
       
@@ -152,17 +153,17 @@ function App() {
         <Sidebar currentView={currentView} onViewChange={handleViewChange} />
       )}
 
-      <div className="flex-1 flex flex-col relative min-w-0">
+      <div className="flex-1 flex flex-col relative min-w-0 min-h-0">
         <Header status={headerStatus} />
 
-        <main className="flex-1 flex flex-col overflow-hidden min-w-0">
+        <main className="flex-1 flex flex-col overflow-hidden min-w-0 min-h-0">
           {currentView === "chat" && (
-            <div className="flex-1 flex flex-col overflow-hidden min-w-0 relative">
-              <div className="flex-1 overflow-hidden flex flex-col relative w-full h-full pb-0 bg-[var(--color-bg-dark)] z-0">
+            <div className="flex-1 flex flex-col overflow-hidden min-w-0 min-h-0 relative">
+              <div className="flex-1 min-h-0 overflow-hidden flex flex-col relative w-full pb-0 bg-[var(--color-bg-dark)] z-0">
                 <ChatView llmReady={chatReady} localModelReady={localModelReady} onOpenSettings={openModelSettings} onOpenAgentSettings={openAgentSettings} />
               </div>
 
-              <div className="pt-2 pb-6 px-6 flex justify-center w-full z-10 bg-[var(--color-bg-dark)] shrink-0 shadow-[var(--shadow-top)]">
+              <div className="pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] px-3 sm:px-6 flex justify-center w-full z-10 bg-[var(--color-bg-dark)] shrink-0 shadow-[var(--shadow-top)]">
                 <div className="w-full max-w-2xl">
                   <VoiceInput
                     onSubmit={handleSubmit}
@@ -182,6 +183,18 @@ function App() {
           {currentView === "connections" && <ConnectionsPanel />}
           {currentView === "settings" && <SettingsPanel initialSection={settingsInitialSection} onClose={() => setCurrentView("chat")} />}
         </main>
+        <nav aria-label="Main navigation" className="md:hidden shrink-0 grid grid-cols-3 border-t border-[var(--color-border)] bg-[var(--color-card-dark)] px-2 pb-[env(safe-area-inset-bottom)]">
+          {([
+            ['chat', 'Chat', MessageSquare],
+            ['connections', 'Connections', Network],
+            ['settings', 'Settings', SettingsIcon],
+          ] as const).map(([view, label, Icon]) => (
+            <button key={view} type="button" onClick={() => handleViewChange(view)} aria-current={currentView === view ? 'page' : undefined}
+              className={`flex min-h-12 flex-col items-center justify-center gap-0.5 text-[11px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)] ${currentView === view ? 'text-[var(--color-primary)]' : 'text-[var(--color-text-muted)]'}`}>
+              <Icon size={17} aria-hidden="true" />{label}
+            </button>
+          ))}
+        </nav>
       </div>
 
       <FileChangeReview />

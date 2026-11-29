@@ -75,12 +75,13 @@ export function AgentConnectionsSettings() {
       </div>
 
       <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-card-elevated)] p-4 text-sm text-[var(--color-text-secondary)] space-y-2">
-        <p><strong className="text-[var(--color-text-primary)]">What this changes:</strong> AI-Worker adds one MCP server entry to the selected agent's user config. Existing entries stay in place.</p>
-        <p>After connecting, restart that agent. It can send selected task prompts and results through AI-Worker; project writes pause for your approval in the desktop app.</p>
+        <p><strong className="text-[var(--color-text-primary)]">What this changes:</strong> AI-Worker adds one local tool connection (MCP) to the selected agent's settings and keeps existing connections.</p>
+        <p>Restart that agent after connecting. It can hand off tasks you choose; any project file changes wait here for your approval.</p>
       </div>
 
       <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-card-elevated)] p-4">
-        <p className="mb-2 text-xs font-semibold text-[var(--color-text-primary)]">Try this in your agent</p>
+        <p className="mb-2 text-xs font-semibold text-[var(--color-text-primary)]">Example task handoff</p>
+        <p className="mb-2 text-xs text-[var(--color-text-muted)]">Paste this into the connected agent's chat to try a read-only task:</p>
         <p className="select-text text-xs leading-relaxed text-[var(--color-text-secondary)]">
           Use AI-Worker's <code>start_agent_task</code> for this request. Pass the active project root as <code>workspaceRoot</code>, include <code>capabilities:["workspace"]</code>, and send my full request. Poll <code>get_agent_task</code> until it finishes. Relay any question. If it waits for approval, ask me to review AI-Worker. Return the result and source paths.
         </p>

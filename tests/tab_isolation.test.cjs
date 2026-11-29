@@ -14,6 +14,8 @@
  */
 const { _electron: electron } = require('playwright');
 const path = require('path');
+const fs = require('fs');
+const os = require('os');
 const assert = require('assert');
 
 // ── Mock server config matching MCPServer interface ─────────────────────────
@@ -39,10 +41,13 @@ const MOCK_SERVERS = [
     }
 ];
 
+let electronApp;
+const testUserDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-worker-tab-isolation-'));
+
 (async () => {
     console.log('Starting Tab Isolation E2E Test...');
-    const electronApp = await electron.launch({
-        args: [path.join(__dirname, '../out/main/index.js')],
+    electronApp = await electron.launch({
+        args: [path.join(__dirname, '../out/main/index.js'), `--user-data-dir=${testUserDataDir}`],
         executablePath: process.env.ELECTRON_PATH,
     });
 
@@ -64,6 +69,18 @@ const MOCK_SERVERS = [
         ipcMain.handle('store:get', async (_event, key) => {
             if (key === 'mcp_servers') {
                 return global.__MOCK_SERVERS;
+            }
+            if (key === 'ai-worker-settings') {
+                return {
+                    state: {
+                        privacyMode: 'connected',
+                        preferredProvider: 'openai',
+                        openaiApiKey: 'test-key-12345',
+                        openaiBaseUrl: 'http://127.0.0.1:54321/v1',
+                        openaiModel: 'mock-gpt',
+                    },
+                    version: 1,
+                };
             }
             // Return sensible defaults for other keys
             if (key === 'has_completed_onboarding') return true;
@@ -132,6 +149,9 @@ const MOCK_SERVERS = [
         ipcMain.removeHandler('memory:call-tool');
         ipcMain.handle('memory:call-tool', async () => ({ result: '{}' }));
 
+        ipcMain.removeHandler('llm:fetch-openai-models');
+        ipcMain.handle('llm:fetch-openai-models', async () => ({ success: true, models: ['mock-gpt'] }));
+
     }, { /* no special args — electron module is auto-injected */ });
 
     // Pass mock servers to main process global scope
@@ -149,6 +169,12 @@ const MOCK_SERVERS = [
         localStorage.setItem('llm_provider', 'openai');
 
         // ── LLM Fetch mock ────────────────────────────────────────────────────
+        const originalFetch = window.fetch.bind(window);
+        window.fetch = async (input, init = {}) => {
+            const url = typeof input === 'string' ? input : input.url;
+            if (url.includes('/chat/completions')) {
+                const body = typeof init.body === 'string' ? JSON.parse(init.body) : {};
+                const fullText = JSON.stringify(body.messages || []).toLowerCase();
         // The test triggers a prompt that the task decomposer classifies as
         // "parallel" (multiple contexts). The LLM returns delegate_sub_task
         // tool calls. Each sub-agent then calls playwright_navigate.
@@ -242,26 +268,6 @@ const MOCK_SERVERS = [
                         usage: { prompt_tokens: 100, completion_tokens: 50 }
                     }), { status: 200, headers: { 'content-type': 'application/json' } });
                 }
-                    return new Response(JSON.stringify({
-                        choices: [{
-                            message: {
-                                role: 'assistant',
-                                content: null,
-                                tool_calls: [{
-                                    id: `tc_bb_${callCount}`,
-                                    type: 'function',
-                                    function: {
-                                        name: 'playwright_navigate',
-                                        arguments: JSON.stringify({ url: 'https://bestbuy.com/phones' })
-                                    }
-                                }]
-                            },
-                            finish_reason: 'tool_calls'
-                        }],
-                        usage: { prompt_tokens: 100, completion_tokens: 50 }
-                    }), { status: 200, headers: { 'content-type': 'application/json' } });
-                }
-
                 // ── Fallback: return a clean text completion ──────────────────
                 return new Response(JSON.stringify({
                     choices: [{
@@ -284,11 +290,21 @@ const MOCK_SERVERS = [
     // STEP 3: Load the page (triggers mcpStore init with our mocked store:get)
     // ═══════════════════════════════════════════════════════════════════════════
     const appPath = 'file://' + path.join(__dirname, '../out/renderer/index.html');
+    await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(appPath);
 
     // Wait for the app to fully initialize
     console.log('⏳ Waiting for app initialization...');
     await page.waitForTimeout(8000);
+
+    await page.click('button[title="Settings"]');
+    await page.locator('nav button').filter({ hasText: 'Privacy & Mode' }).click();
+    await page.locator('[role="radiogroup"][aria-label="Privacy mode"] button').filter({ hasText: 'Connected services' }).click();
+    await page.click('button[title="Chat"]');
+    await page.locator('button[title="MCP Connections"]:visible').first().click();
+    await page.locator('button[aria-label="Connect to playwright"]').click();
+    await page.getByText('Active', { exact: true }).waitFor({ state: 'visible', timeout: 10000 });
+    await page.click('button[title="Chat"]');
 
     // ═══════════════════════════════════════════════════════════════════════════
     // STEP 4: Trigger the prompt
@@ -348,7 +364,9 @@ const MOCK_SERVERS = [
 
     console.log('\n✅ Test Passed: Sub-agents correctly isolated into separate tabs!');
     await electronApp.close();
-})().catch(err => {
+})().catch(async err => {
     console.error('\n❌ Test Failed:', err);
+    if (electronApp) await electronApp.close().catch(() => {});
+    fs.rmSync(testUserDataDir, { recursive: true, force: true });
     process.exit(1);
 });

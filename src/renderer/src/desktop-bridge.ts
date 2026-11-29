@@ -55,6 +55,7 @@ export type DesktopPreferences = {
   selectedProfileId: null
   resourcePreset: 'lowImpact' | 'balanced'
   idlePolicy: 'taskEnd' | 'shortIdle'
+  ollamaModel: string | null
   allowOnlineResearch: boolean
   theme: 'dark' | 'light' | 'system'
 }
@@ -278,8 +279,9 @@ export function createDesktopBridgeClient(platform: { isTauri: () => boolean; in
   const object = (value: unknown): value is Record<string, unknown> =>
     value !== null && typeof value === 'object' && !Array.isArray(value)
   const validPreferences = (value: unknown): value is DesktopPreferences => {
-    if (!object(value) || Object.keys(value).sort().join(',') !== 'allowOnlineResearch,idlePolicy,resourcePreset,schemaVersion,selectedProfileId,theme') return false
+    if (!object(value) || Object.keys(value).sort().join(',') !== 'allowOnlineResearch,idlePolicy,ollamaModel,resourcePreset,schemaVersion,selectedProfileId,theme') return false
     if (value.schemaVersion !== 1 || value.selectedProfileId !== null || typeof value.allowOnlineResearch !== 'boolean' ||
+      (value.ollamaModel !== null && (typeof value.ollamaModel !== 'string' || !/^[A-Za-z0-9._:/-]{1,128}$/.test(value.ollamaModel))) ||
       !['dark', 'light', 'system'].includes(String(value.theme))) return false
     return (value.resourcePreset === 'lowImpact' && value.idlePolicy === 'taskEnd') ||
       (value.resourcePreset === 'balanced' && value.idlePolicy === 'shortIdle')
@@ -338,7 +340,7 @@ export function createDesktopBridgeClient(platform: { isTauri: () => boolean; in
   function samePreferences(left: DesktopPreferences, right: DesktopPreferences) {
     return left.schemaVersion === right.schemaVersion && left.selectedProfileId === right.selectedProfileId &&
       left.resourcePreset === right.resourcePreset && left.idlePolicy === right.idlePolicy &&
-      left.allowOnlineResearch === right.allowOnlineResearch && left.theme === right.theme
+      left.ollamaModel === right.ollamaModel && left.allowOnlineResearch === right.allowOnlineResearch && left.theme === right.theme
   }
 
   async function correlatedRequest<T>(

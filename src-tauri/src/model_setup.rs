@@ -20,10 +20,11 @@ use crate::{
         local_ollama_models, pull_ollama_model, MODEL_DISK_REQUIREMENT, MODEL_NAME, MODEL_SHA256,
         MODEL_SIZE, MODEL_SOURCE, SERVER_SHA256, TEMPLATE_SHA256,
     },
+    preferences,
 };
 
 const GIB: u64 = 1024 * 1024 * 1024;
-// shortcut: conservative Qwen3 RAM/disk tiers, not benchmarked; measure on each platform before certification.
+// shortcut: conservative Ollama RAM/disk tiers, not benchmarked; measure on each platform before certification.
 const MODEL_PROFILES: &[RecommendedModel] = &[
     RecommendedModel {
         id: "qwen3-0.6b",
@@ -48,6 +49,14 @@ const MODEL_PROFILES: &[RecommendedModel] = &[
         minimum_memory: 16 * GIB,
         minimum_available_memory: 8 * GIB,
         estimated_size: 2_500_000_000,
+    },
+    RecommendedModel {
+        id: "gemma4-e2b",
+        name: "Gemma 4 E2B",
+        ollama_name: "gemma4:e2b",
+        minimum_memory: 8 * GIB,
+        minimum_available_memory: 6 * GIB,
+        estimated_size: 4_600_000_000,
     },
     RecommendedModel {
         id: "qwen3-8b",
@@ -194,28 +203,42 @@ fn ollama_model_directory() -> Option<std::path::PathBuf> {
                     .join("models"),
             )
         })?;
-    if path.is_absolute() {
-        Some(path)
+    let path = if path.is_absolute() {
+        path
     } else {
         std::env::current_dir()
             .ok()
-            .map(|directory| directory.join(path))
-    }
+            .map(|directory| directory.join(path))?
+    };
+    Some(path.canonicalize().unwrap_or(path))
 }
 
-fn configured_local_model() -> Option<String> {
+fn environment_model() -> Option<String> {
     std::env::var("AI_WORKER_OLLAMA_MODEL")
         .ok()
         .map(|model| model.trim().to_owned())
         .filter(|model| !model.is_empty())
 }
 
-fn selected_local_model(installed: &[String], configured: Option<&str>) -> Option<String> {
+fn configured_local_model(preferences: &preferences::Preferences) -> Option<String> {
+    preferences.ollama_model.clone().or_else(environment_model)
+}
+
+fn selected_local_model(
+    installed: &[String],
+    configured: Option<&str>,
+    recommended: Option<&str>,
+) -> Option<String> {
     if let Some(configured) = configured {
         return installed
             .iter()
             .find(|model| model.as_str() == configured)
             .cloned();
+    }
+    if let Some(recommended) = recommended {
+        if let Some(model) = installed.iter().find(|model| model.as_str() == recommended) {
+            return Some(model.clone());
+        }
     }
     installed.first().cloned()
 }
@@ -268,9 +291,14 @@ pub async fn model_catalog(
     let system = system_profile();
     let ollama_models = local_ollama_models()?;
     let installed_models = ollama_models.clone().unwrap_or_default();
-    let configured_model = configured_local_model();
-    let selected_model = selected_local_model(&installed_models, configured_model.as_deref());
+    let saved_preferences = preferences::get(&app).map_err(|_| "Local preferences unavailable.")?;
+    let configured_model = configured_local_model(&saved_preferences);
     let recommended_model = recommended_model(&system, configured_model.as_deref());
+    let selected_model = selected_local_model(
+        &installed_models,
+        configured_model.as_deref(),
+        recommended_model.as_ref().map(|model| model.ollama_name),
+    );
     Ok(ModelCatalogReply {
         protocol_version: request.protocol_version,
         owner_id: request.owner_id,
@@ -505,11 +533,11 @@ pub fn model_install(
             Err("model progress channel closed")
         } else if cancel.load(Ordering::SeqCst) {
             Err("local model download cancelled")
-        } else if configured_local_model()
+        } else if environment_model()
             .as_deref()
             .is_some_and(|configured| configured != install_name)
         {
-            Err("The configured local model differs from this recommendation; no model was downloaded.")
+            Err("AI_WORKER_OLLAMA_MODEL selects a different model; no model was downloaded.")
         } else {
             let profile = system_profile();
             if profile.total_memory_bytes < candidate.minimum_memory {
@@ -524,18 +552,24 @@ pub fn model_install(
             } else {
                 match local_ollama_models() {
                     Err(_) => Err("Ollama local model catalog is unavailable."),
-                    Ok(None) => Err("Ollama is not running. Start Ollama and retry the model setup."),
-                    Ok(Some(models)) if models.iter().any(|model| model.as_str() == install_name) => Ok(()),
+                    Ok(None) => {
+                        Err("Ollama is not running. Start Ollama and retry the model setup.")
+                    }
                     Ok(Some(models))
-                        if !models.is_empty()
-                            && configured_local_model().as_deref() != Some(install_name) =>
+                        if models.iter().any(|model| model.as_str() == install_name) =>
                     {
-                        Err("A local model is already installed. No additional model was downloaded.")
+                        Ok(())
                     }
                     Ok(Some(_)) => pull_ollama_model(install_name, &cancel).and_then(|()| {
                         match local_ollama_models() {
-                            Ok(Some(models)) if models.iter().any(|model| model.as_str() == install_name) => Ok(()),
-                            _ => Err("Ollama did not report the downloaded model as a local text model."),
+                            Ok(Some(models))
+                                if models.iter().any(|model| model.as_str() == install_name) =>
+                            {
+                                Ok(())
+                            }
+                            _ => Err(
+                                "Ollama did not report the downloaded model as a local text model.",
+                            ),
                         }
                     }),
                 }
@@ -954,6 +988,35 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn sixteen_gib_device_recommends_gemma4_e2b_when_six_gib_is_available() {
+        let system = SystemProfile {
+            operating_system: "macos",
+            architecture: "aarch64",
+            logical_cpu_count: 8,
+            total_memory_bytes: 16 * GIB,
+            available_memory_bytes: 6 * GIB,
+            available_model_disk_bytes: Some(16 * GIB),
+        };
+        assert_eq!(
+            recommended_model(&system, None).unwrap().ollama_name,
+            "gemma4:e2b"
+        );
+    }
+
+    #[test]
+    fn selected_local_model_prefers_installed_device_recommendation() {
+        let installed = vec!["gemma3:1b".to_owned(), "gemma4:e2b".to_owned()];
+        assert_eq!(
+            selected_local_model(&installed, None, Some("gemma4:e2b")),
+            Some("gemma4:e2b".to_owned())
+        );
+        assert_eq!(
+            selected_local_model(&installed, Some("gemma3:1b"), Some("gemma4:e2b")),
+            Some("gemma3:1b".to_owned())
+        );
     }
 
     #[test]

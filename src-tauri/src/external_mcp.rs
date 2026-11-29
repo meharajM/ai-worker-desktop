@@ -1444,7 +1444,7 @@ fn run_service(
         port: Some(port),
         token: Some(token),
     };
-    snapshot.write(dir, app.state::<ModelRuntime>().is_ready())?;
+    snapshot.write(dir, app.state::<ModelRuntime>().is_ready(app))?;
     let inference_in_flight = Arc::new(AtomicBool::new(false));
     let mut heartbeat = Instant::now();
     let mut worker_idle_since = None;
@@ -1461,7 +1461,7 @@ fn run_service(
             } else {
                 "local-only"
             };
-            if let Err(error) = snapshot.write(dir, app.state::<ModelRuntime>().is_ready()) {
+            if let Err(error) = snapshot.write(dir, app.state::<ModelRuntime>().is_ready(app)) {
                 break Err(error);
             }
             let worker_service_mode = crate::lifecycle::is_worker_service(app);

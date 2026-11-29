@@ -8,8 +8,8 @@ const opened = (request) => ({
   sessionId: 's-1',
   requestId: request.requestId,
 })
-const lowImpact = { schemaVersion: 1, selectedProfileId: null, resourcePreset: 'lowImpact', idlePolicy: 'taskEnd', allowOnlineResearch: false, theme: 'dark' }
-const balanced = { schemaVersion: 1, selectedProfileId: null, resourcePreset: 'balanced', idlePolicy: 'shortIdle', allowOnlineResearch: false, theme: 'dark' }
+const lowImpact = { schemaVersion: 1, selectedProfileId: null, resourcePreset: 'lowImpact', idlePolicy: 'taskEnd', ollamaModel: null, allowOnlineResearch: false, theme: 'dark' }
+const balanced = { schemaVersion: 1, selectedProfileId: null, resourcePreset: 'balanced', idlePolicy: 'shortIdle', ollamaModel: null, allowOnlineResearch: false, theme: 'dark' }
 const preferenceReply = (request, preferences = lowImpact) => ({
   protocolVersion: 1, ownerId: 'main', sessionId: request.sessionId, requestId: request.requestId, preferences,
 })
@@ -187,6 +187,7 @@ test('preferences reject malformed input before invocation and malformed replies
     { ...lowImpact, path: '/tmp/private' },
     { ...lowImpact, idlePolicy: undefined },
     { ...lowImpact, allowOnlineResearch: 'true' },
+    { ...lowImpact, ollamaModel: 'gemma4: e2b' },
     { ...lowImpact, theme: 'blue' },
     { ...lowImpact, theme: undefined },
   ]) {
@@ -218,6 +219,17 @@ test('preferences update rejects a valid but unrequested saved pair', async () =
       : preferenceReply(request, balanced),
   })
   await assert.rejects(client.updatePreferences(lowImpact), { code: 'protocol_error' })
+})
+
+test('preferences persist a selected local Ollama model', async () => {
+  const selected = { ...lowImpact, ollamaModel: 'gemma4:e2b' }
+  const client = createDesktopBridgeClient({
+    isTauri: () => true,
+    invoke: async (command, { request }) => command === 'bridge_open_session'
+      ? opened(request)
+      : preferenceReply(request, request.preferences),
+  })
+  assert.deepEqual((await client.updatePreferences(selected)).preferences, selected)
 })
 
 test('preferences preserve explicit opt-in for delegated public web research', async () => {

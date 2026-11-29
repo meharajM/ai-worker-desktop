@@ -16,7 +16,7 @@ After the first Tauri release is published, Windows users can run this in PowerS
 irm https://raw.githubusercontent.com/meharajM/ai-worker-desktop/main/scripts/install.ps1 | iex
 ```
 
-The script detects your operating system and CPU, downloads the matching current Tauri installer, checks its SHA-256 file, and installs it. macOS installs to `/Applications` when writable or `~/Applications`; Linux installs the AppImage under `~/.local/bin`; Windows starts the per-user installer.
+The script detects your operating system and CPU, downloads the matching current Tauri installer, checks its SHA-256 file, and installs it. macOS installs to `/Applications` when writable or `~/Applications`; Debian-based Linux installs the `.deb` with `apt-get` so required system libraries are resolved automatically (using `sudo` when needed); other Linux distributions install the AppImage under `~/.local/bin`; Windows starts the per-user installer and silently installs WebView2 when it is missing.
 
 ## Download an installer
 
@@ -27,7 +27,8 @@ Once published, use the [AI-Worker Tauri releases](https://github.com/meharajM/a
 | macOS Apple silicon | `.dmg` |
 | macOS Intel | `.dmg` |
 | Windows x64 | per-user `.exe` setup |
-| Linux x64 or ARM64 | `.AppImage` or `.deb` |
+| Debian/Ubuntu x64 or ARM64 | `.deb` |
+| Other Linux x64 or ARM64 | `.AppImage` |
 
 The workflow publishes Tauri builds on a separate prerelease channel while the repository completes its Electron-to-Tauri transition. That keeps the existing public release channel intact.
 
@@ -45,7 +46,7 @@ The one-click setup detects supported clients and lets you add AI-Worker to Code
 
 - **The agent does not show AI-Worker tools:** restart the agent after connecting it; check that its config path is writable.
 - **The app reports that no local model is ready:** install or start Ollama, then use Settings to install a compatible Ollama model. AI-Worker starts model downloads only after you request them.
-- **Linux reports a FUSE error:** install your distribution's AppImage/FUSE support or use the matching `.deb` package.
+- **Linux reports a FUSE error:** install your distribution's AppImage/FUSE support or run the installer on Debian/Ubuntu to use its `.deb` package.
 - **The first launch is blocked by macOS or Windows:** the release needs platform signing and notarization credentials to remove operating-system publisher warnings. If a build is unsigned, use the OS's explicit open/run confirmation; do not disable its security checks globally.
 
 Developers building from source should follow [Development](./DEVELOPMENT.md). The separate [MCP guide](./AI_WORKER_READINESS_MCP.md) covers host behavior and manual setup.

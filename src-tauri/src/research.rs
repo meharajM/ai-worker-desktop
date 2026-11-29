@@ -5,6 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use dom_query::Document as HtmlDocument;
 use reqwest::{header, redirect, Client, ClientBuilder, StatusCode, Url};
 
 const MAX_URL_BYTES: usize = 2_048;
@@ -241,6 +242,16 @@ pub(crate) fn read(raw: &str, cancelled: &impl Fn() -> bool) -> Result<Document,
             .await?
             .map_err(|_| "Public HTTPS research request failed.".to_owned())?;
         validate_response(response.status(), response.headers())?;
+        let is_html = response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| {
+                value
+                    .split(';')
+                    .next()
+                    .is_some_and(|value| value.trim().eq_ignore_ascii_case("text/html"))
+            });
         let mut body = Vec::new();
         while let Some(chunk) = bounded(response.chunk(), deadline, cancelled)
             .await?
@@ -250,6 +261,11 @@ pub(crate) fn read(raw: &str, cancelled: &impl Fn() -> bool) -> Result<Document,
         }
         let text = String::from_utf8(body)
             .map_err(|_| "Public research response must be UTF-8 text.".to_owned())?;
+        let text = if is_html {
+            visible_html_text(&text)
+        } else {
+            text
+        };
         let truncated = text.chars().count() > MAX_TEXT_CHARS;
         let mut text = text.chars().take(MAX_TEXT_CHARS).collect::<String>();
         if truncated {
@@ -260,6 +276,20 @@ pub(crate) fn read(raw: &str, cancelled: &impl Fn() -> bool) -> Result<Document,
             text,
         })
     })
+}
+
+fn visible_html_text(html: &str) -> String {
+    let document = HtmlDocument::from(html);
+    document
+        .select("script, style, noscript, svg, nav, header, footer")
+        .remove();
+    for selector in ["main", "article", "body"] {
+        let text = document.select(selector).formatted_text().to_string();
+        if !text.trim().is_empty() {
+            return text;
+        }
+    }
+    document.formatted_text().to_string()
 }
 
 pub(crate) fn search_url(query: &str) -> Result<String, String> {
@@ -274,6 +304,19 @@ pub(crate) fn search_url(query: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extracts_visible_html_text_and_drops_non_content_markup() {
+        let text = visible_html_text(
+            "<html><head><title>Hidden title</title><script>secret()</script></head><body><nav>Menu</nav><main><h1>Gemini Nano</h1><p>Runs on-device &amp; supports local tasks.</p></main><footer>Footer</footer></body></html>",
+        );
+
+        assert!(text.contains("Gemini Nano"));
+        assert!(text.contains("Runs on-device & supports local tasks."));
+        assert!(!text.contains("secret()"));
+        assert!(!text.contains("Menu"));
+        assert!(!text.contains("Footer"));
+    }
 
     const TLS_TEST_CERT: &[u8] = &[
         0x30, 0x82, 0x01, 0xab, 0x30, 0x82, 0x01, 0x51, 0xa0, 0x03, 0x02, 0x01, 0x02, 0x02, 0x14,
