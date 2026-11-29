@@ -1,8 +1,8 @@
 use tauri::{Manager, State, WebviewWindow};
 
 mod a2a;
-mod agent_task;
 mod agent_setup;
+mod agent_task;
 mod bridge;
 mod chat;
 mod external_mcp;
@@ -11,6 +11,7 @@ mod memory_migration;
 mod memory_store;
 mod model_runtime;
 mod model_setup;
+mod operation_journal;
 mod preferences;
 mod research;
 mod task_activity;
@@ -121,6 +122,10 @@ fn main() {
             let memory_store = memory_store::MemoryStore::open(memory_root.join("graph.sqlite3"))
                 .map_err(std::io::Error::other)?;
             _app.manage(memory_store);
+            let operation_journal =
+                operation_journal::OperationJournal::start(_app.path().app_data_dir()?)
+                    .map_err(std::io::Error::other)?;
+            _app.manage(operation_journal);
             lifecycle::setup(_app)?;
             _app.state::<external_mcp::ExternalMcp>()
                 .start(_app.handle())?;
@@ -163,6 +168,7 @@ fn main() {
             get_pending_write_approval,
             resolve_write_approval,
             task_activity::get_task_activity,
+            task_activity::save_task_result,
             #[cfg(feature = "proof")]
             native_proof::proof_stream,
             #[cfg(feature = "proof")]
@@ -204,6 +210,8 @@ fn main() {
                 {
                     eprintln!("[Local MCP] Shutdown failed: {error}");
                 }
+                app.state::<operation_journal::OperationJournal>()
+                    .shutdown();
             }
         });
 }

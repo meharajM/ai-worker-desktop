@@ -174,6 +174,13 @@ impl Journal {
             .query_map(params![task_id, page.limit, page.offset], operation_row)?.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Lists at most 100 operations in one durable state, oldest first.
+    pub fn operations_with_state(&self, state: State, page: Page) -> Result<Vec<Operation>> {
+        page_check(page)?;
+        Ok(self.conn.prepare(&format!("SELECT {OP_COLUMNS} FROM operations WHERE state=?1 ORDER BY created_ms, id LIMIT ?2 OFFSET ?3"))?
+            .query_map(params![state.as_str(), page.limit, page.offset], operation_row)?.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Lists at most 100 append-only transitions in sequence order.
     pub fn events(&self, operation_id: &str, page: Page) -> Result<Vec<Event>> {
         text(operation_id, 128)?;

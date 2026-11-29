@@ -239,7 +239,6 @@ mod tests {
         };
         assert!(invalid.validate().is_err());
     }
-
     struct TestDirectory(PathBuf);
 
     impl Drop for TestDirectory {

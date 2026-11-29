@@ -28,7 +28,7 @@ flowchart TD
 - The host polls task status and explicitly retrieves the bounded result and sources after completion. Disclose that the configured MCP host may be remote and can process or forward returned questions and results.
 - Cancellation is cooperative. A task may remain `cancelling` while an in-progress local model generation finishes; report cancellation only after the worker has stopped.
 - Use on-device inference for delegated work in Local-only and Connected modes. Local-only must never fall back to cloud. Reuse a loaded WebLLM model or an installed model in loopback Ollama where compatible. Keep public web research and connected services separately scoped and disclosed in Connected mode. Use only operations already supported by live connections.
-- Keep the operation journal standalone for future write recovery. Claim journal-backed recovery only after desktop host integration and crash tests pass. [Journal integration cards](./operation-journal-integration.md)
+- Journal-backed recovery now covers reviewed Tauri workspace writes: immutable intent and private staging before review, durable begin before apply, verified receipts, and restart hash reconciliation. Task state and non-file effects remain outside this journal. See [journal integration status](./operation-journal-integration.md).
 
 ## Stages and acceptance gates
 
@@ -58,6 +58,14 @@ Current storage inventory, checked 2026-11-27:
 - Complete memory export now reads the full server-memory graph, independent of the partial cache. Tauri validates the selected archive before preview, saves the exact archive atomically before import, and imports entities, relations, and its content-derived receipt in one SQLite transaction. Repeat import is idempotent across restart; imports are additive and never delete unrelated rows. Add a reviewed rollback/restore path and test process interruption before treating memory migration as cutover-ready. [M08 export](./luna-implementation-cards.md#m08--add-a-versioned-legacy-electron-export) · [M09 import](./luna-implementation-cards.md#m09--importexport-safely-in-tauri) · [M37 rollback](./luna-implementation-cards.md#m37--prove-update-recovery-and-rollback) · [M39 retirement](./luna-implementation-cards.md#m39--remove-electron-production-and-build-paths)
 
 ## Verified implementation status — 2026-11-27
+
+### Adoption and release-pipeline verification — 2026-11-29
+
+- Task Activity prioritization, bounded timeline/result/source/error display, Markdown result export, and interrupted workspace-write review are implemented. Reusable workflow templates were reused from the existing app. The write journal records exact staged content, approvals, verified outcomes, and restart reconciliation; conflicts are surfaced without replay.
+- Current branch checks: Rust 1.90 locked suite (128 passed, 1 environment-only test ignored), Rust formatting, web typecheck, and isolated Playwright task-activity flow passed. The UI flow uses a mocked native bridge; it does not exercise a live local model or the macOS save dialog. Worst-case activity snapshot: 240 KiB serialized, 124 µs p95 polling on the development Mac.
+- A macOS Apple silicon DMG was built (44.24 MiB), checksum verified, and its packaged app stayed running for an 8-second isolated launch. Strict code-signature verification failed because this is not a Developer ID signed/notarized artifact. This machine has only an Apple Development identity and no notary profile; the GitHub repository has no configured Actions secrets.
+- CI now runs the Rust, formatting, web typecheck, and task-activity browser checks. The release workflow imports and verifies Apple Developer ID and Windows Authenticode certificates, checks macOS signature/notarization and the Windows installer signature, and leaves completed releases as drafts for explicit publication. These signing steps cannot pass until the required GitHub secrets are configured.
+- This evidence does not complete M35–M41: matching 8 GiB and 16 GiB Mac certification, actual Windows hardware/package/update checks, migration/update rollback proof, Tauri/Electron feature parity, and signed notarized release artifacts remain open. Linux/Windows matrix results for this branch are also pending a remote CI run.
 
 ### Latest real-host recheck of `358a60e`
 

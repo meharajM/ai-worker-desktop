@@ -111,7 +111,18 @@ async function main() {
       }
     }
     if (!appWindow) throw new Error(`AI-Worker main preload not found in ${appWindows.length} app window(s)`)
+    await appWindow.setViewportSize({ width: 1280, height: 800 })
     await appWindow.waitForTimeout(3000)
+    await appWindow.locator('button[title="MCP Connections"]').click()
+    await appWindow.getByText('Connect Chrome DevTools to use your running browser with the on-device model.', { exact: false }).waitFor({ state: 'visible', timeout: 10000 })
+    await appWindow.getByText('Connect to your running Chrome browser', { exact: true }).waitFor({ state: 'visible', timeout: 10000 })
+    await appWindow.getByText('One-time Chrome setup (Chrome 144+)', { exact: true }).waitFor({ state: 'visible', timeout: 10000 })
+    await appWindow.getByText('Open Chrome settings', { exact: true }).waitFor({ state: 'visible', timeout: 10000 })
+    await appWindow.getByText('Copy settings address', { exact: true }).waitFor({ state: 'visible', timeout: 10000 })
+    await appWindow.getByText('Chrome setup guide', { exact: true }).waitFor({ state: 'visible', timeout: 10000 })
+    await appWindow.getByRole('button', { name: 'Connect to Chrome DevTools' }).waitFor({ state: 'visible', timeout: 10000 })
+    await appWindow.getByText('Copy settings address', { exact: true }).click()
+    await appWindow.getByText('Copied!', { exact: true }).waitFor({ state: 'visible', timeout: 5000 })
     await appWindow.evaluate(() => window.electron.store.set('privacyMode', 'connected'))
 
     const serverId = 'chrome-devtools-e2e'

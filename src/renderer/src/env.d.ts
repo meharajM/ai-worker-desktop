@@ -48,6 +48,10 @@ interface ElectronAPI {
         openExternal: (url: string) => Promise<void>
     }
 
+    chrome: {
+        openRemoteDebuggingSettings: () => Promise<void>
+    }
+
     app: {
         getVersion: () => Promise<string>
         getName: () => Promise<string>

@@ -5,9 +5,10 @@ use std::{
 };
 
 use tauri::{
-    utils::config::CapabilityEntry, AppHandle, Manager, State, WebviewUrl, WebviewWindow,
+    utils::config::CapabilityEntry, AppHandle, Manager, State, Url, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
 };
+use tauri_plugin_dialog::DialogExt;
 
 use crate::external_mcp::{ActivitySnapshot, ExternalMcp};
 
@@ -42,11 +43,96 @@ pub(crate) fn is_enabled<R: tauri::Runtime>(app: &AppHandle<R>) -> bool {
 pub(crate) fn get_task_activity(
     window: WebviewWindow,
     external_mcp: State<'_, ExternalMcp>,
+    journal: State<'_, crate::operation_journal::OperationJournal>,
 ) -> Result<ActivitySnapshot, String> {
-    if window.label() != WINDOW {
+    if !trusted_activity_window(&window) {
         return Err("Task activity is available only in the activity window.".into());
     }
-    Ok(external_mcp.task_activity())
+    let mut snapshot = external_mcp.task_activity();
+    snapshot.unresolved_writes = journal.unresolved_writes();
+    Ok(snapshot)
+}
+
+#[tauri::command]
+pub(crate) fn save_task_result(
+    app: AppHandle,
+    window: WebviewWindow,
+    external_mcp: State<'_, ExternalMcp>,
+    task_id: String,
+) -> Result<(), String> {
+    if !trusted_activity_window(&window) {
+        return Err("Task results can be saved only from the activity window.".into());
+    }
+    let (prompt, result) = external_mcp
+        .task_result(&task_id)
+        .ok_or_else(|| "This completed task result is no longer available.".to_owned())?;
+    let sources = if result.sources.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "\n\n## Sources\n\n{}",
+            result
+                .sources
+                .iter()
+                .map(|source| format!("- {source}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        )
+    };
+    let contents = format!(
+        "# {}\n\n{}{}\n",
+        prompt.chars().take(120).collect::<String>(),
+        result.content,
+        sources
+    );
+    let file_name = result_file_name(&prompt);
+    app.dialog()
+        .file()
+        .set_file_name(file_name)
+        .add_filter("Markdown", &["md"])
+        .save_file(move |path| {
+            if let Some(path) = path.and_then(|path| path.into_path().ok()) {
+                if std::fs::write(path, contents).is_err() {
+                    eprintln!("[Task activity] Could not save task result.");
+                }
+            }
+        });
+    Ok(())
+}
+
+fn result_file_name(prompt: &str) -> String {
+    let stem = prompt
+        .chars()
+        .filter(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_'))
+        .take(48)
+        .collect::<String>()
+        .trim_matches(|character| character == '-' || character == '_')
+        .to_owned();
+    format!(
+        "{}.md",
+        if stem.is_empty() {
+            "task-result"
+        } else {
+            &stem
+        }
+    )
+}
+
+fn trusted_activity_window(window: &WebviewWindow) -> bool {
+    window.label() == WINDOW && window.url().is_ok_and(|url| trusted_activity_url(&url))
+}
+
+fn trusted_activity_url(url: &Url) -> bool {
+    #[cfg(any(target_os = "windows", target_os = "android"))]
+    let (scheme, host) = ("http", "tauri.localhost");
+    #[cfg(not(any(target_os = "windows", target_os = "android")))]
+    let (scheme, host) = ("tauri", "localhost");
+
+    url.scheme() == scheme
+        && url.host_str() == Some(host)
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
 }
 
 pub(crate) fn show<R: tauri::Runtime>(app: &AppHandle<R>, focus: bool) {
@@ -84,6 +170,40 @@ pub(crate) fn show<R: tauri::Runtime>(app: &AppHandle<R>, focus: bool) {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(any(target_os = "windows", target_os = "android"))]
+    const TRUSTED: &str = "http://tauri.localhost/";
+    #[cfg(not(any(target_os = "windows", target_os = "android")))]
+    const TRUSTED: &str = "tauri://localhost/";
+
+    #[test]
+    fn activity_data_requires_the_bundled_local_origin() {
+        assert!(trusted_activity_url(&Url::parse(TRUSTED).unwrap()));
+        for untrusted in [
+            "https://tauri.localhost/",
+            "http://localhost/",
+            "http://tauri.localhost:8080/",
+            "http://user@tauri.localhost/",
+            "https://example.com/",
+        ] {
+            assert!(!trusted_activity_url(&Url::parse(untrusted).unwrap()));
+        }
+    }
+
+    #[test]
+    fn result_file_names_are_bounded_and_safe() {
+        assert_eq!(
+            result_file_name("Summarize README.md!"),
+            "SummarizeREADMEmd.md"
+        );
+        assert_eq!(result_file_name("../../"), "task-result.md");
+        assert!(result_file_name(&"a".repeat(200)).len() <= 51);
+    }
+}
+
 pub(crate) fn close_after_idle<R: tauri::Runtime>(
     app: &AppHandle<R>,
     is_idle: impl Fn() -> bool + Send + 'static,
@@ -94,9 +214,14 @@ pub(crate) fn close_after_idle<R: tauri::Runtime>(
         .load(Ordering::Acquire);
     let app = app.clone();
     thread::spawn(move || {
-        thread::sleep(IDLE_CLOSE_AFTER);
-        if !is_idle() {
-            return;
+        loop {
+            thread::sleep(IDLE_CLOSE_AFTER);
+            if !app.state::<ActivityWindowState>().is_current(generation) {
+                return;
+            }
+            if is_idle() {
+                break;
+            }
         }
         let main_thread_app = app.clone();
         if let Err(error) = app.run_on_main_thread(move || {

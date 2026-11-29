@@ -98,7 +98,8 @@
         "publish:win": "bash scripts/publish-win.sh",
         "publish:linux-win": "bash scripts/publish-linux-win.sh",
         "publish:all": "bash scripts/publish-all.sh",
-        "hooks:install": "git config core.hooksPath .githooks && chmod +x .githooks/pre-commit"
+        "hooks:install": "git config core.hooksPath .githooks && chmod +x .githooks/pre-commit",
+        "test:tauri:activity": "npm run web:build && node tests/tauri_task_activity_e2e.cjs"
     },
     "dependencies": {
         "@electron-toolkit/utils": "^3.0.0",

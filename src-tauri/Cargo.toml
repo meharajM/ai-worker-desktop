@@ -28,7 +28,8 @@ tauri-plugin-dialog = "=2.6.0"
 dom_query = "=0.28.0"
 sha2 = "=0.10.9"
 sysinfo = "=0.33.1"
-rusqlite = { version = "=0.39.0", features = ["bundled"] }
+rusqlite = { version = "=0.40.2", features = ["bundled"] }
+local-operation-journal = { path = "../crates/local-operation-journal", features = ["bundled"] }
 toml_edit = "=0.25.17"
 
 [dev-dependencies]

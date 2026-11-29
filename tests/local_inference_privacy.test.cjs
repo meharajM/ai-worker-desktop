@@ -41,6 +41,7 @@ async function run() {
     './llm/openai': {
       checkOpenAI: remoteProbe('openai'), checkOpenRouter: remoteProbe('openrouter'), callOpenAI: result('openai'),
     },
+    './llm/anthropic': { checkAnthropic: remoteProbe('anthropic'), callAnthropic: result('anthropic') },
     './llm/gemini': { checkGemini: remoteProbe('gemini'), callGemini: result('gemini') },
     './llm/prompts': { buildSystemPrompt: async () => '' },
     './llm/utils': { getEnvFallback: () => 'openai' },
@@ -49,6 +50,7 @@ async function run() {
   const local = { localOnly: true, preferredProvider: 'openai' };
   const providers = await llm.getAvailableProviders(local);
   assert.equal(providers.openai.available, false);
+  assert.equal(providers.anthropic.available, false);
   assert.equal(providers.gemini.available, false);
   assert.equal(providers.openrouter.available, false);
   await assert.rejects(llm.chat([], undefined, local), /No local model ready.*Settings.*Cloud providers are disabled/);
@@ -64,7 +66,7 @@ async function run() {
   assert.deepEqual(probes, [], 'Local-only must never probe cloud providers');
   ollamaStatus = { available: false };
   assert.equal((await llm.chat([], undefined, { preferredProvider: 'openai' })).provider, 'openai');
-  assert.deepEqual(probes.sort(), ['gemini', 'openai', 'openrouter']);
+  assert.deepEqual(probes.sort(), ['anthropic', 'gemini', 'openai', 'openrouter']);
 
   const requests = [];
   let models = [];

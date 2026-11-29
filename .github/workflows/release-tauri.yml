@@ -71,36 +71,103 @@ jobs:
       - name: Install JavaScript dependencies
         run: npm ci
 
-      - name: Build and attach platform package
+      - name: Import and verify Developer ID certificate
+        if: matrix.runner == 'macos-latest'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID KEYCHAIN_PASSWORD; do
+            if [ -z "${!name}" ]; then echo "Required macOS release secret is missing: $name" >&2; exit 1; fi
+          done
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > certificate.p12
+          security create-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
+          security set-keychain-settings -t 3600 -u build.keychain
+          security import certificate.p12 -k build.keychain -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" build.keychain
+          identities="$(security find-identity -v -p codesigning build.keychain)"
+          printf '%s\n' "$identities" | grep -F 'Developer ID Application'
+          printf '%s\n' "$identities" | grep -F "$APPLE_SIGNING_IDENTITY"
+          rm certificate.p12
+
+      - name: Import Windows Authenticode certificate
+        if: matrix.runner == 'windows-latest'
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        shell: pwsh
+        run: |
+          if (-not $env:WINDOWS_CERTIFICATE -or -not $env:WINDOWS_CERTIFICATE_PASSWORD) { throw 'WINDOWS_CERTIFICATE and WINDOWS_CERTIFICATE_PASSWORD release secrets are required.' }
+          New-Item -ItemType Directory -Path certificate | Out-Null
+          Set-Content -Path certificate/tempCert.txt -Value $env:WINDOWS_CERTIFICATE
+          certutil -decode certificate/tempCert.txt certificate/certificate.pfx
+          Remove-Item certificate/tempCert.txt
+          $certificate = @(Import-PfxCertificate -FilePath certificate/certificate.pfx -CertStoreLocation Cert:\CurrentUser\My -Password (ConvertTo-SecureString -String $env:WINDOWS_CERTIFICATE_PASSWORD -Force -AsPlainText) | Where-Object { $_.HasPrivateKey } | Select-Object -First 1)
+          if (-not $certificate) { throw 'The Authenticode signing certificate could not be imported.' }
+          $config = @{ bundle = @{ windows = @{ certificateThumbprint = $certificate[0].Thumbprint; digestAlgorithm = 'sha256'; timestampUrl = 'http://timestamp.digicert.com' } } }
+          $config | ConvertTo-Json -Depth 5 | Set-Content -Path src-tauri/tauri.windows.release.generated.json -Encoding utf8NoBOM
+          Remove-Item certificate/certificate.pfx
+
+      - name: Build platform package
         id: tauri
         uses: tauri-apps/tauri-action@v1
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           AI_WORKER_TARGET_TRIPLE: ${{ matrix.target }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         with:
           tauriScript: npm run tauri
-          tagName: tauri-v__VERSION__
-          releaseName: AI-Worker Tauri __VERSION__
-          releaseBody: Platform installers for the Tauri desktop app. Download the file for your operating system and architecture, then follow the getting-started guide.
-          # Keep the release private until every platform installer and manifest exist.
-          releaseDraft: true
-          prerelease: true
-          uploadUpdaterJson: false
-          releaseAssetNamePattern: '[name]-[bundle]-[arch][setup].[ext]'
-          args: --target ${{ matrix.target }}
+          args: >-
+            --target ${{ matrix.target }}
+            ${{ matrix.runner == 'windows-latest' && '--config src-tauri/tauri.windows.release.generated.json' || '' }}
+
+      - name: Notarize and staple macOS disk image
+        if: matrix.runner == 'macos-latest'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          source_file="$(find "src-tauri/target/${TARGET}/release/bundle/dmg" -type f -name '*.dmg' -print -quit)"
+          test -n "$source_file"
+          xcrun notarytool submit "$source_file" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
+          xcrun stapler staple "$source_file"
+          xcrun stapler validate "$source_file"
 
       - name: Upload stable installer name and checksum (macOS/Linux)
         if: runner.os != 'Windows'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET: ${{ matrix.target }}
           BUNDLE: ${{ matrix.bundle }}
           ASSET: ${{ matrix.asset }}
+          RUNNER_TEMP: ${{ runner.temp }}
         run: |
           set -euo pipefail
           source_file="$(find "src-tauri/target/${TARGET}/release/bundle/${BUNDLE}" -type f \( -name '*.dmg' -o -name '*.AppImage' \) -print -quit)"
           test -n "$source_file"
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            mount_point="$RUNNER_TEMP/ai-worker-release-dmg"
+            mkdir -p "$mount_point"
+            hdiutil attach -nobrowse -readonly -mountpoint "$mount_point" "$source_file"
+            trap 'hdiutil detach "$mount_point" -quiet || true' EXIT
+            codesign --verify --deep --strict "$mount_point/AI-Worker.app"
+            spctl --assess --type execute --verbose=4 "$mount_point/AI-Worker.app"
+            xcrun stapler validate "$mount_point/AI-Worker.app"
+          fi
           cp "$source_file" "$ASSET"
           if command -v shasum >/dev/null 2>&1; then
             digest="$(shasum -a 256 "$ASSET" | awk '{print $1}')"
@@ -108,12 +175,10 @@ jobs:
             digest="$(sha256sum "$ASSET" | awk '{print $1}')"
           fi
           printf '%s  %s\n' "$digest" "$ASSET" > "${ASSET}.sha256"
-          gh release upload "$GITHUB_REF_NAME" "$ASSET" "${ASSET}.sha256" --clobber
 
       - name: Upload stable Debian package and checksum
         if: runner.os == 'Linux'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET: ${{ matrix.target }}
           ASSET: ${{ matrix.deb_asset }}
         run: |
@@ -123,12 +188,10 @@ jobs:
           cp "$source_file" "$ASSET"
           digest="$(sha256sum "$ASSET" | awk '{print $1}')"
           printf '%s  %s\n' "$digest" "$ASSET" > "${ASSET}.sha256"
-          gh release upload "$GITHUB_REF_NAME" "$ASSET" "${ASSET}.sha256" --clobber
 
       - name: Upload stable installer name and checksum (Windows)
         if: runner.os == 'Windows'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET: ${{ matrix.target }}
           BUNDLE: ${{ matrix.bundle }}
           ASSET: ${{ matrix.asset }}
@@ -137,36 +200,73 @@ jobs:
           $bundlePath = "src-tauri/target/$env:TARGET/release/bundle/$env:BUNDLE"
           $source = Get-ChildItem -Path $bundlePath -Filter '*.exe' -File | Select-Object -First 1
           if (-not $source) { throw "No NSIS installer was created in $bundlePath" }
+          signtool verify /pa /v $source.FullName
           Copy-Item $source.FullName $env:ASSET
           $digest = (Get-FileHash -Path $env:ASSET -Algorithm SHA256).Hash.ToLowerInvariant()
           "$digest  $env:ASSET" | Set-Content -NoNewline -Path "$env:ASSET.sha256"
-          gh release upload $env:GITHUB_REF_NAME $env:ASSET "$env:ASSET.sha256" --clobber
 
-  publish-install-manifest:
-    name: Publish complete installer prerelease
+      - name: Upload verified installers for draft assembly
+        uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.target }}
+          path: |
+            ${{ matrix.asset }}
+            ${{ matrix.asset }}.sha256
+            ${{ matrix.deb_asset }}
+            ${{ matrix.deb_asset }}.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  create-draft-release:
+    name: Assemble verified installer draft
     needs: build
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - name: Download verified installers
+        uses: actions/download-artifact@v4
+        with:
+          pattern: installers-*
+          path: release-artifacts
+          merge-multiple: true
 
       - name: Create installer manifest
         run: |
-          cat > install-manifest.txt <<'MANIFEST'
+          cat > release-artifacts/install-manifest.txt <<'MANIFEST'
           macos-arm64=AI-Worker-macos-arm64.dmg
+          macos-arm64-sha256=AI-Worker-macos-arm64.dmg.sha256
           macos-x64=AI-Worker-macos-x64.dmg
+          macos-x64-sha256=AI-Worker-macos-x64.dmg.sha256
           linux-arm64=AI-Worker-linux-arm64.AppImage
+          linux-arm64-sha256=AI-Worker-linux-arm64.AppImage.sha256
           linux-arm64-deb=AI-Worker-linux-arm64.deb
+          linux-arm64-deb-sha256=AI-Worker-linux-arm64.deb.sha256
           linux-x64=AI-Worker-linux-x64.AppImage
+          linux-x64-sha256=AI-Worker-linux-x64.AppImage.sha256
           linux-x64-deb=AI-Worker-linux-x64.deb
+          linux-x64-deb-sha256=AI-Worker-linux-x64.deb.sha256
           windows-x64=AI-Worker-windows-x64-setup.exe
+          windows-x64-sha256=AI-Worker-windows-x64-setup.exe.sha256
           MANIFEST
 
-      - name: Attach installer manifest
+      - name: Create or update draft release with verified installers
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "$GITHUB_REF_NAME" install-manifest.txt --clobber
-
-      - name: Publish complete prerelease
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease
+          VERSION: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            is_draft="$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq '.isDraft')"
+            if [[ "$is_draft" != "true" ]]; then
+              echo "Refusing to modify an already published release." >&2
+              exit 1
+            fi
+          else
+            version="${VERSION#tauri-v}"
+            gh release create "$GITHUB_REF_NAME" \
+              --verify-tag \
+              --title "AI-Worker Tauri $version" \
+              --notes "Verified platform installers for macOS, Windows, and Linux. Review installation notes and checksums before publishing." \
+              --draft \
+              --prerelease
+          fi
+          gh release upload "$GITHUB_REF_NAME" release-artifacts/* --clobber

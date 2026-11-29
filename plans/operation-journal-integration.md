@@ -3,7 +3,7 @@
 User decision: Rust crate plus TypeScript bridge, provisionally named
 `local-operation-journal`, reusable by other open-source applications.
 
-## Implemented standalone boundary
+## Reusable journal boundary and Tauri integration
 
 - Rust: `crates/local-operation-journal`, provisional 0.1.0, MIT, rusqlite/serde/serde_json.
 - TypeScript: `packages/local-operation-journal-bridge`, provisional 0.1.0, MIT, zero runtime dependencies.
@@ -15,10 +15,10 @@ User decision: Rust crate plus TypeScript bridge, provisionally named
   transport, authentication, task scope and semantic validation.
 - Assert-based recovery and real Rust/TypeScript wire-contract checks.
 
-This does not complete M21–M27. No Electron service is replaced yet; the Tauri
-scaffold has no journal host integration, registry publication or claim of Windows/whole-app verification.
-Begin host integration at M21/J01. Do not add Temporal, a daemon, scheduler, ORM, MCP wrapper or
-another storage backend for this integration.
+The Tauri host now implements J01 and the workspace-file-write path from J02–J04. It persists reviewed write intents and private staged before/proposed text, commits approval and begin transitions before applying the write, records verified outcomes, and reconciles interrupted writes from current file hashes. Conflicts remain uncertain and visible; there is no automatic replay. Task lifecycle state, CLI actions, undo, Windows verification, and registry publication remain outside this integration.
+The crate and bridge remain reusable standalone packages. The Tauri integration is
+implemented for workspace file writes only; it does not add Temporal, a daemon,
+scheduler, ORM, MCP wrapper or another storage backend.
 
 ### Local evidence, 10 October 2026
 

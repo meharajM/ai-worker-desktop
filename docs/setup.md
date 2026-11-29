@@ -27,7 +27,9 @@ Tauri's dev hook prepares the MCP runtime and builds the frontend. Install or st
 npm run tauri:build
 ```
 
-The platform installer is written under `src-tauri/target/release/bundle/`. Tauri release builds run from `tauri-v<package-version>` tags using [.github/workflows/release-tauri.yml](../.github/workflows/release-tauri.yml). It publishes `.dmg` files for both Mac architectures, a Windows x64 `.exe`, and Linux x64/ARM64 `.AppImage` and `.deb` packages.
+The platform installer is written under `src-tauri/target/release/bundle/`. Tauri release builds run from `tauri-v<package-version>` tags using [.github/workflows/release-tauri.yml](../.github/workflows/release-tauri.yml). It creates a draft containing `.dmg` files for both Mac architectures, a Windows x64 `.exe`, and Linux x64/ARM64 `.AppImage` packages. Linux builds also create `.deb` files. A maintainer must review and explicitly publish the completed draft.
+
+Release builds require GitHub Actions secrets for signing: macOS needs a base64 Developer ID `.p12` (`APPLE_CERTIFICATE`), its password (`APPLE_CERTIFICATE_PASSWORD`), the exact identity name (`APPLE_SIGNING_IDENTITY`), an ephemeral keychain password (`KEYCHAIN_PASSWORD`), Apple ID (`APPLE_ID`), app-specific password (`APPLE_PASSWORD`), and team ID (`APPLE_TEAM_ID`). Windows needs a base64 Authenticode PFX (`WINDOWS_CERTIFICATE`) and its password (`WINDOWS_CERTIFICATE_PASSWORD`). The workflow signs and notarizes the macOS app, separately notarizes and staples the DMG, and verifies the Windows installer signature. It only assembles verified files into the GitHub draft after every platform job passes. Linux artifacts include SHA-256 checksums. A maintainer must explicitly review and publish the completed draft.
 
 ## Connect local agents
 

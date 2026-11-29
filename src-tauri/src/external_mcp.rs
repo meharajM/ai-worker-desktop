@@ -13,6 +13,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+use local_operation_journal::{Intent, NewTask, Outcome};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -34,6 +35,7 @@ const READ_TIMEOUT: Duration = Duration::from_secs(5);
 const HEARTBEAT: Duration = Duration::from_secs(10);
 const LOCK_RETRY: Duration = Duration::from_millis(250);
 const TASK_POLL: Duration = Duration::from_millis(50);
+const MAX_ACTIVITY_EVENTS: usize = 48;
 const WRITE_APPROVAL_TIMEOUT: Duration = Duration::from_secs(300);
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(315);
 const WRITE_APPROVAL_WINDOW: &str = "write-approval";
@@ -87,6 +89,7 @@ struct TaskProgress {
     result: Option<agent_task::TaskResult>,
     error: Option<String>,
     terminal_at: Option<Instant>,
+    events: Vec<ActivityEvent>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize, PartialEq, Eq)]
@@ -124,6 +127,17 @@ pub(crate) struct ActivityTask {
     web_access: bool,
     state: TaskState,
     model_turns: usize,
+    events: Vec<ActivityEvent>,
+    result: Option<agent_task::TaskResult>,
+    error: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ActivityEvent {
+    at_ms: u64,
+    kind: String,
+    path: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -131,6 +145,7 @@ pub(crate) struct ActivityTask {
 pub(crate) struct ActivitySnapshot {
     pub(crate) host_sessions: Vec<ActivityHostSession>,
     pub(crate) tasks: Vec<ActivityTask>,
+    pub(crate) unresolved_writes: Vec<crate::operation_journal::UncertainWrite>,
 }
 
 #[derive(Debug, Serialize)]
@@ -236,6 +251,164 @@ fn now_ms() -> u64 {
         .as_millis() as u64
 }
 
+fn sha256_text(value: &str) -> String {
+    format!("{:x}", Sha256::digest(value.as_bytes()))
+}
+
+fn cancel_write_intent(journal: &crate::operation_journal::OperationJournal, operation_id: &str) {
+    let id = operation_id.to_owned();
+    let _ = journal.with(move |journal| {
+        journal.cancel(&id).map_err(|error| error.to_string())?;
+        Ok(())
+    });
+}
+
+fn finish_write_intent(
+    journal: &crate::operation_journal::OperationJournal,
+    operation_id: &str,
+    receipt: &Value,
+    succeeded: bool,
+) -> Result<(), String> {
+    let id = operation_id.to_owned();
+    let run_id = journal.run_id.clone();
+    let receipt = receipt.clone();
+    journal.with(move |journal| {
+        let outcome = if succeeded {
+            Outcome::Succeeded(receipt)
+        } else {
+            Outcome::Failed(receipt)
+        };
+        journal
+            .finish(&id, &run_id, outcome)
+            .map_err(|error| error.to_string())?;
+        Ok(())
+    })
+}
+
+fn mark_write_uncertain(journal: &crate::operation_journal::OperationJournal, operation_id: &str) {
+    let id = operation_id.to_owned();
+    let run_id = journal.run_id.clone();
+    let _ = journal.with(move |journal| {
+        journal
+            .mark_uncertain(&id, &run_id)
+            .map_err(|error| error.to_string())?;
+        Ok(())
+    });
+}
+
+fn prepare_write_intent(
+    journal: &crate::operation_journal::OperationJournal,
+    task_id: &str,
+    operation_id: &str,
+    workspace: &crate::workspace::Workspace,
+    proposal: &StagedWrite,
+) -> Result<(), String> {
+    let staging_ref = journal.store_write_staging(
+        operation_id,
+        proposal.before.as_deref(),
+        &proposal.proposed,
+    )?;
+    let intent = Intent {
+        id: operation_id.to_owned(),
+        task_id: task_id.to_owned(),
+        kind: "workspace-file-write".into(),
+        payload: json!({
+            "workspaceRoot": workspace.root().display().to_string(),
+            "relativePath": proposal.relative_path,
+            "baseSha256": proposal.before.as_deref().map(sha256_text),
+            "proposedSha256": sha256_text(&proposal.proposed),
+            "stagingRef": staging_ref,
+        }),
+    };
+    let task_id = task_id.to_owned();
+    if let Err(error) = journal.with(move |journal| {
+        journal
+            .create_task(NewTask {
+                id: task_id,
+                title: "External task file change".into(),
+            })
+            .map_err(|error| error.to_string())?;
+        journal.propose(intent).map_err(|error| error.to_string())?;
+        Ok(())
+    }) {
+        journal.remove_write_staging(operation_id);
+        return Err(format!(
+            "Could not durably record the write proposal: {error}"
+        ));
+    }
+    Ok(())
+}
+
+fn apply_reviewed_write(
+    journal: &crate::operation_journal::OperationJournal,
+    operation_id: &str,
+    workspace: &crate::workspace::Workspace,
+    proposal: &StagedWrite,
+) -> Result<(), String> {
+    let run_id = journal.run_id.clone();
+    let approved_id = operation_id.to_owned();
+    journal.with(move |journal| {
+        journal
+            .approve(&approved_id, &run_id, WRITE_APPROVAL_TIMEOUT)
+            .map_err(|error| error.to_string())?;
+        journal
+            .begin(&approved_id, &run_id)
+            .map_err(|error| error.to_string())?;
+        Ok(())
+    })?;
+
+    let commit = workspace.commit_write(proposal);
+    let current = match workspace.read_if_exists(&proposal.relative_path) {
+        Ok(current) => current,
+        Err(error) => {
+            mark_write_uncertain(journal, operation_id);
+            return Err(format!(
+                "The write outcome is uncertain after verification failed ({error}); inspect the file before retrying."
+            ));
+        }
+    };
+    let base_hash = proposal.before.as_deref().map(sha256_text);
+    let current_hash = current.as_deref().map(sha256_text);
+    if current_hash.as_deref() == Some(sha256_text(&proposal.proposed).as_str()) {
+        if let Err(error) = finish_write_intent(
+            journal,
+            operation_id,
+            &json!({"relativePath": proposal.relative_path, "proposedSha256": current_hash}),
+            true,
+        ) {
+            mark_write_uncertain(journal, operation_id);
+            return Err(format!(
+                "The file was written, but its receipt could not be recorded ({error}); inspect it before retrying."
+            ));
+        }
+        journal.remove_write_staging(operation_id);
+        Ok(())
+    } else if current_hash == base_hash {
+        finish_write_intent(
+            journal,
+            operation_id,
+            &json!({"relativePath": proposal.relative_path, "verifiedUnchanged": true}),
+            false,
+        )?;
+        journal.remove_write_staging(operation_id);
+        commit.map_err(|error| error.to_string())
+    } else {
+        mark_write_uncertain(journal, operation_id);
+        Err("The file changed during write recovery; inspect it before retrying. No automatic retry was made.".into())
+    }
+}
+
+fn push_activity_event(events: &mut Vec<ActivityEvent>, kind: &str, path: Option<&str>) {
+    if events.len() == MAX_ACTIVITY_EVENTS {
+        events.remove(0);
+    }
+    events.push(ActivityEvent {
+        at_ms: now_ms(),
+        kind: kind.to_owned(),
+        path: path.map(|value| value.chars().take(512).collect()),
+    });
+}
+
 fn random_hex() -> io::Result<String> {
     let mut bytes = [0; 32];
     getrandom::fill(&mut bytes).map_err(|_| io::Error::other("OS randomness unavailable"))?;
@@ -330,6 +503,10 @@ impl ExternalMcp {
 
     pub(crate) fn task_activity(&self) -> ActivitySnapshot {
         self.tasks.activity_snapshot()
+    }
+
+    pub(crate) fn task_result(&self, task_id: &str) -> Option<(String, agent_task::TaskResult)> {
+        self.tasks.task_result(task_id)
     }
 
     pub(crate) fn pending_write_approval(&self) -> Option<PendingWriteApproval> {
@@ -451,7 +628,16 @@ impl TaskManager {
         ActivitySnapshot {
             host_sessions,
             tasks: self.activity(),
+            unresolved_writes: Vec::new(),
         }
+    }
+
+    fn task_result(&self, task_id: &str) -> Option<(String, agent_task::TaskResult)> {
+        self.records
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .get(task_id)
+            .and_then(|record| record.result_for_export())
     }
 
     fn has_active_tasks(&self) -> bool {
@@ -562,7 +748,7 @@ impl TaskManager {
                 }
                 crate::task_activity::show(&app, false);
                 task.set_state(TaskState::Running);
-                let result = agent_task::run_controlled_live(
+                let result = agent_task::run_controlled_live_with_events(
                     &app,
                     &task.request,
                     |prompt| manager.infer(&app, &inference, &task, prompt, &cancelled),
@@ -582,6 +768,7 @@ impl TaskManager {
                             .is_ok_and(|preferences| preferences.allow_online_research)
                     },
                     cancelled,
+                    |action, path| task.record_action_event(action, path),
                 );
                 task.finish(result);
                 manager.close_activity_if_idle(&app);
@@ -642,10 +829,8 @@ impl TaskManager {
     }
 
     fn close_activity_if_idle<R: Runtime>(&self, app: &AppHandle<R>) {
-        if !self.has_active_tasks() {
-            let tasks = self.clone();
-            crate::task_activity::close_after_idle(app, move || !tasks.has_active_tasks());
-        }
+        let tasks = self.clone();
+        crate::task_activity::close_after_idle(app, move || !tasks.has_active_work());
     }
 
     fn approve_write<R: Runtime>(
@@ -681,20 +866,47 @@ impl TaskManager {
             before: proposal.before.clone(),
             proposed: proposal.proposed.clone(),
         };
-        task.begin_write_approval(approval.clone())?;
+        let operation_id = approval.approval_id.clone();
+        let journal = app.state::<crate::operation_journal::OperationJournal>();
+        prepare_write_intent(&journal, &task.id, &operation_id, workspace, proposal)?;
+        if let Err(error) = task.begin_write_approval(approval.clone()) {
+            cancel_write_intent(&journal, &operation_id);
+            journal.remove_write_staging(&operation_id);
+            return Err(error);
+        }
         if let Err(error) = show_write_approval_window(app) {
             task.resolve_write_approval(&approval.approval_id, false)?;
+            cancel_write_intent(&journal, &operation_id);
+            journal.remove_write_staging(&operation_id);
             let _ = self.refresh_write_approval_window(app);
             return Err(error);
         }
         let result = task.wait_for_write_approval(&approval, cancelled);
-        self.refresh_write_approval_window(app)?;
-        match result? {
-            true if cancelled() => Err("Task cancelled.".into()),
-            true => workspace
-                .commit_write(proposal)
-                .map_err(|error| error.to_string()),
-            false => Err("Workspace write was declined. No file was changed.".into()),
+        if let Err(error) = self.refresh_write_approval_window(app) {
+            cancel_write_intent(&journal, &operation_id);
+            journal.remove_write_staging(&operation_id);
+            return Err(error);
+        }
+        let approved = match result {
+            Ok(approved) => approved,
+            Err(error) => {
+                cancel_write_intent(&journal, &operation_id);
+                journal.remove_write_staging(&operation_id);
+                return Err(error);
+            }
+        };
+        match approved {
+            true if cancelled() => {
+                cancel_write_intent(&journal, &operation_id);
+                journal.remove_write_staging(&operation_id);
+                Err("Task cancelled. No file was changed.".into())
+            }
+            true => apply_reviewed_write(&journal, &operation_id, workspace, proposal),
+            false => {
+                cancel_write_intent(&journal, &operation_id);
+                journal.remove_write_staging(&operation_id);
+                Err("Workspace write was declined. No file was changed.".into())
+            }
         }
     }
 
@@ -803,8 +1015,8 @@ impl TaskManager {
             .values()
             .map(|record| (record.is_terminal(), record.created_at, record))
             .collect::<Vec<_>>();
-        recent.sort_unstable_by_key(|(terminal, created_at, _)| {
-            (*terminal, std::cmp::Reverse(*created_at))
+        recent.sort_unstable_by_key(|(_, created_at, record)| {
+            (record.activity_priority(), std::cmp::Reverse(*created_at))
         });
         recent
             .into_iter()
@@ -972,7 +1184,7 @@ impl TaskRecord {
         request: agent_task::TaskRequest,
     ) -> Self {
         let a2a_message_ids = a2a_message_id.into_iter().collect();
-        Self {
+        let record = Self {
             id,
             mode,
             request,
@@ -983,7 +1195,9 @@ impl TaskRecord {
             changed: Condvar::new(),
             worker: Mutex::new(None),
             created_at: Instant::now(),
-        }
+        };
+        record.record_event("received", None);
+        record
     }
 
     fn has_a2a_message_id(&self, message_id: &str) -> bool {
@@ -1057,6 +1271,7 @@ impl TaskRecord {
         if !self.cancelled.load(Ordering::Acquire) && progress.state.is_active() {
             progress.state = TaskState::Running;
             progress.model_turns += 1;
+            push_activity_event(&mut progress.events, "model_pass", None);
         }
     }
 
@@ -1074,6 +1289,7 @@ impl TaskRecord {
         }
         progress.state = TaskState::WaitingForParent;
         progress.pending_question = Some(question);
+        push_activity_event(&mut progress.events, "needs_answer", None);
         self.changed.notify_all();
         loop {
             if self.cancelled.load(Ordering::Acquire) {
@@ -1102,6 +1318,11 @@ impl TaskRecord {
             return Err("Task cancelled.".into());
         }
         progress.state = TaskState::WaitingForApproval;
+        push_activity_event(
+            &mut progress.events,
+            "needs_approval",
+            Some(&approval.relative_path),
+        );
         progress.pending_approval = Some(approval);
         progress.approval_decision = None;
         self.changed.notify_all();
@@ -1174,6 +1395,15 @@ impl TaskRecord {
         {
             return Err("Task is not waiting for this write approval.".into());
         }
+        let path = progress
+            .pending_approval
+            .as_ref()
+            .map(|approval| approval.relative_path.clone());
+        push_activity_event(
+            &mut progress.events,
+            if approved { "approved" } else { "declined" },
+            path.as_deref(),
+        );
         progress.pending_approval = None;
         progress.approval_decision = Some(approved);
         progress.state = TaskState::Queued;
@@ -1204,15 +1434,18 @@ impl TaskRecord {
         if self.cancelled.load(Ordering::Acquire) {
             progress.state = TaskState::Cancelled;
             progress.error = None;
+            push_activity_event(&mut progress.events, "cancelled", None);
         } else {
             match result {
                 Ok(result) => {
                     progress.state = TaskState::Completed;
                     progress.result = Some(result);
+                    push_activity_event(&mut progress.events, "completed", None);
                 }
                 Err(error) => {
                     progress.state = TaskState::Failed;
                     progress.error = Some(error.chars().take(500).collect());
+                    push_activity_event(&mut progress.events, "failed", None);
                 }
             }
         }
@@ -1251,6 +1484,49 @@ impl TaskRecord {
                 .any(|capability| capability == "web"),
             state: progress.state,
             model_turns: progress.model_turns,
+            events: progress.events.clone(),
+            result: progress.result.clone(),
+            error: progress.error.clone(),
+        }
+    }
+
+    fn result_for_export(&self) -> Option<(String, agent_task::TaskResult)> {
+        let progress = self.progress.lock().unwrap_or_else(|err| err.into_inner());
+        (progress.state == TaskState::Completed)
+            .then(|| {
+                progress
+                    .result
+                    .clone()
+                    .map(|result| (self.request.prompt.clone(), result))
+            })
+            .flatten()
+    }
+
+    fn record_event(&self, kind: &str, path: Option<&str>) {
+        let mut progress = self.progress.lock().unwrap_or_else(|err| err.into_inner());
+        push_activity_event(&mut progress.events, kind, path);
+    }
+
+    fn record_action_event(&self, action: &str, path: Option<&str>) {
+        let kind = match action {
+            "list" | "read" | "search" | "write_review" | "write_applied" | "web_read"
+            | "web_search" | "parent_answer" => action,
+            _ => return,
+        };
+        self.record_event(kind, path);
+    }
+
+    fn activity_priority(&self) -> u8 {
+        match self
+            .progress
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .state
+        {
+            TaskState::WaitingForApproval | TaskState::WaitingForParent => 0,
+            TaskState::Queued | TaskState::Running | TaskState::Cancelling => 1,
+            TaskState::Failed => 2,
+            TaskState::Completed | TaskState::Cancelled => 3,
         }
     }
 
@@ -2368,6 +2644,64 @@ mod tests {
         TaskRecord::new(id, TaskMode::Background, None, None, request)
     }
 
+    #[test]
+    fn reviewed_workspace_write_has_a_durable_receipt_and_preserves_a_raced_edit() {
+        let root = std::env::temp_dir().join(format!(
+            "ai-worker-journaled-write-{}-{}",
+            std::process::id(),
+            now_ms()
+        ));
+        let app_data = root.join("app-data");
+        let workspace_root = root.join("workspace");
+        fs::create_dir_all(&workspace_root).unwrap();
+        fs::write(workspace_root.join("report.md"), "before").unwrap();
+        let workspace = crate::workspace::Workspace::new(&workspace_root, &[]).unwrap();
+        let journal = crate::operation_journal::OperationJournal::start(app_data).unwrap();
+
+        let successful = workspace.stage_write("report.md", "after").unwrap();
+        let successful_id = "e".repeat(64);
+        prepare_write_intent(
+            &journal,
+            "task-success",
+            &successful_id,
+            &workspace,
+            &successful,
+        )
+        .unwrap();
+        apply_reviewed_write(&journal, &successful_id, &workspace, &successful).unwrap();
+        assert_eq!(
+            fs::read_to_string(workspace_root.join("report.md")).unwrap(),
+            "after"
+        );
+
+        let raced = workspace.stage_write("report.md", "agent edit").unwrap();
+        let raced_id = "f".repeat(64);
+        prepare_write_intent(&journal, "task-raced", &raced_id, &workspace, &raced).unwrap();
+        fs::write(workspace_root.join("report.md"), "user edit").unwrap();
+        assert!(apply_reviewed_write(&journal, &raced_id, &workspace, &raced).is_err());
+        assert_eq!(
+            fs::read_to_string(workspace_root.join("report.md")).unwrap(),
+            "user edit"
+        );
+        let states = journal
+            .with(move |journal| {
+                Ok((
+                    journal.operation(&"e".repeat(64)).unwrap().unwrap().state,
+                    journal.operation(&"f".repeat(64)).unwrap().unwrap().state,
+                ))
+            })
+            .unwrap();
+        assert_eq!(
+            states,
+            (
+                local_operation_journal::State::Succeeded,
+                local_operation_journal::State::Uncertain
+            )
+        );
+        journal.shutdown();
+        let _ = fs::remove_dir_all(root);
+    }
+
     fn endpoint() -> Endpoint {
         Endpoint {
             host: "127.0.0.1:43123".into(),
@@ -2704,6 +3038,8 @@ mod tests {
                 .connected_sessions,
             2
         );
+        assert!(manager.has_active_host_sessions());
+        assert!(manager.has_active_work());
 
         let first_task_id = "a".repeat(64);
         let second_task_id = "b".repeat(64);
@@ -2764,6 +3100,15 @@ mod tests {
                 .connected_sessions,
             1
         );
+        assert!(manager.has_active_host_sessions());
+        assert_eq!(
+            manager
+                .close_host_session(second.as_bytes())
+                .unwrap()
+                .connected_sessions,
+            0
+        );
+        assert!(!manager.has_active_host_sessions());
     }
 
     #[test]
@@ -2914,7 +3259,7 @@ mod tests {
     }
 
     #[test]
-    fn activity_surfaces_progress_and_context_without_write_proposals_or_results() {
+    fn activity_prioritizes_attention_and_surfaces_action_receipts_and_results() {
         let manager = TaskManager::default();
         let id = random_hex().unwrap();
         let record = Arc::new(test_task(id.clone(), None, None));
@@ -2931,25 +3276,15 @@ mod tests {
             .begin_write_approval(pending_write(&id, &approval_id))
             .unwrap();
         let snapshot = serde_json::to_value(manager.activity()).unwrap();
-        assert_eq!(
-            snapshot[0],
-            json!({
-                "id": id,
-                "protocol": "MCP",
-                "hostSessionId": null,
-                "prompt": "Review local changes.",
-                "handoffContext": {
-                    "sourceAgent": "Parent",
-                    "summary": "Focus on tests.",
-                    "constraints": [],
-                    "relevantFiles": [],
-                    "workingDirectory": null
-                },
-                "state": "waiting_for_approval",
-                "modelTurns": 1,
-                "webAccess": false
-            })
-        );
+        assert_eq!(snapshot[0]["id"], id);
+        assert_eq!(snapshot[0]["state"], "waiting_for_approval");
+        assert_eq!(snapshot[0]["prompt"], "Review local changes.");
+        assert_eq!(snapshot[0]["handoffContext"]["sourceAgent"], "Parent");
+        assert!(snapshot[0]["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|event| { event["kind"] == "needs_approval" && event["path"] == "README.md" }));
         assert!(manager.pending_write_approval().is_some());
         manager
             .resolve_write_approval(&id, &approval_id, true)
@@ -2962,9 +3297,78 @@ mod tests {
         let tasks = manager.activity();
         assert_eq!(tasks[0].state, TaskState::Completed);
         assert_eq!(tasks[0].model_turns, 2);
-        assert!(!serde_json::to_string(&tasks)
+        let completed = serde_json::to_value(&tasks).unwrap();
+        assert_eq!(completed[0]["result"]["content"], "PRIVATE_TASK_RESULT");
+        assert_eq!(completed[0]["result"]["sources"], json!([]));
+        assert!(completed[0]["events"]
+            .as_array()
             .unwrap()
-            .contains("PRIVATE_TASK_RESULT"));
+            .iter()
+            .any(|event| { event["kind"] == "approved" && event["path"] == "README.md" }));
+    }
+
+    #[test]
+    fn activity_event_history_is_bounded_and_task_attention_sorts_first() {
+        let manager = TaskManager::default();
+        let completed_id = random_hex().unwrap();
+        let pending_id = random_hex().unwrap();
+        let completed = Arc::new(test_task(completed_id.clone(), None, None));
+        let pending = Arc::new(test_task(pending_id.clone(), None, None));
+        completed.finish(Ok(agent_task::TaskResult {
+            content: "ok".into(),
+            sources: vec![],
+        }));
+        for _ in 0..(MAX_ACTIVITY_EVENTS + 2) {
+            pending.record_event("read", Some("src/lib.rs"));
+        }
+        let approval_id = random_hex().unwrap();
+        pending
+            .begin_write_approval(pending_write(&pending_id, &approval_id))
+            .unwrap();
+        {
+            let mut records = manager.records.lock().unwrap();
+            records.insert(completed_id, completed);
+            records.insert(pending_id.clone(), pending);
+        }
+
+        let tasks = manager.activity();
+        assert_eq!(tasks[0].id, pending_id);
+        assert_eq!(tasks[0].events.len(), MAX_ACTIVITY_EVENTS);
+        assert_eq!(tasks[0].events.last().unwrap().kind, "needs_approval");
+    }
+
+    #[test]
+    fn worst_case_activity_snapshot_remains_bounded_and_measures_poll_cost() {
+        let manager = TaskManager::default();
+        let path = "p".repeat(512);
+        for index in 0..MAX_TASK_RECORDS {
+            let id = format!("{index:064x}");
+            let record = Arc::new(test_task(id.clone(), None, None));
+            for _ in 0..MAX_ACTIVITY_EVENTS + 8 {
+                record.record_action_event("read", Some(&path));
+            }
+            record.finish(Ok(agent_task::TaskResult {
+                content: "r".repeat(4_000),
+                sources: vec!["source".into()],
+            }));
+            manager.records.lock().unwrap().insert(id, record);
+        }
+
+        let serialized = serde_json::to_vec(&manager.activity_snapshot()).unwrap();
+        assert!(serialized.len() < 2 * 1024 * 1024);
+        let mut samples = (0..100)
+            .map(|_| {
+                let started = Instant::now();
+                let _ = manager.activity_snapshot();
+                started.elapsed().as_micros()
+            })
+            .collect::<Vec<_>>();
+        samples.sort_unstable();
+        eprintln!(
+            "activity snapshot worst-case: {} KiB serialized, p95 {} µs over 100 polls",
+            serialized.len() / 1024,
+            samples[94]
+        );
     }
 
     #[test]

@@ -512,6 +512,39 @@ impl Workspace {
         String::from_utf8(bytes).map_err(|_| WorkspaceError::BinaryFile)
     }
 
+    pub fn read_if_exists(&self, relative: &str) -> Result<Option<String>> {
+        let parts = path_parts(relative)?;
+        let (name, parents) = parts.split_last().ok_or(WorkspaceError::InvalidPath)?;
+        let parent_relative = if parents.is_empty() {
+            ".".to_owned()
+        } else {
+            parents.join("/")
+        };
+        let (parent, parent_before) = self.target(&parent_relative)?;
+        if !parent_before.is_dir() || is_link(&parent_before) {
+            return Err(WorkspaceError::NotDirectory);
+        }
+        let parent_identity = identity(&parent_before);
+        let target = parent.join(name);
+        match fs::symlink_metadata(&target) {
+            Ok(_) => self.read(relative).map(Some),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                self.check_root()?;
+                let parent_after =
+                    fs::symlink_metadata(&parent).map_err(|_| WorkspaceError::Changed)?;
+                if is_link(&parent_after)
+                    || !parent_after.is_dir()
+                    || identity(&parent_after) != parent_identity
+                    || fs::symlink_metadata(&target).is_ok()
+                {
+                    return Err(WorkspaceError::Changed);
+                }
+                Ok(None)
+            }
+            Err(_) => Err(WorkspaceError::Io),
+        }
+    }
+
     /// Create an in-memory write proposal. This method never writes to disk.
     pub fn stage_write(&self, relative: &str, proposed: &str) -> Result<StagedWrite> {
         if proposed.len() > MAX_WRITE_BYTES {
@@ -901,6 +934,22 @@ mod tests {
             assert!(workspace.read("linked.txt").is_err());
             assert!(workspace.read("linked-dir/private.txt").is_err());
         }
+    }
+
+    #[test]
+    fn read_if_exists_is_scoped_and_distinguishes_a_missing_target() {
+        let temp = TempDir::new();
+        fs::create_dir(temp.0.join("sub")).unwrap();
+        fs::write(temp.0.join("sub/note.txt"), "current").unwrap();
+        let workspace = temp.workspace(&[]);
+
+        assert_eq!(
+            workspace.read_if_exists("sub/note.txt").unwrap().as_deref(),
+            Some("current")
+        );
+        assert_eq!(workspace.read_if_exists("sub/new.txt").unwrap(), None);
+        assert!(workspace.read_if_exists("../outside.txt").is_err());
+        assert!(workspace.read_if_exists("missing-parent/new.txt").is_err());
     }
 
     #[test]
