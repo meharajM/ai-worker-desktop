@@ -15,6 +15,7 @@ fn main() {
         "get_pending_write_approval",
         "resolve_write_approval",
         "get_task_activity",
+        "save_task_result",
     ];
     const WITH_PROOF: &[&str] = &[
         "status",
@@ -32,6 +33,7 @@ fn main() {
         "get_pending_write_approval",
         "resolve_write_approval",
         "get_task_activity",
+        "save_task_result",
         "proof_stream",
         "proof_cancel",
         "proof_fixture_action",
@@ -52,6 +54,7 @@ fn main() {
         "get_pending_write_approval",
         "resolve_write_approval",
         "get_task_activity",
+        "save_task_result",
         "history_proof_context",
         "history_proof_finish",
     ];
@@ -71,6 +74,7 @@ fn main() {
         "get_pending_write_approval",
         "resolve_write_approval",
         "get_task_activity",
+        "save_task_result",
         "proof_stream",
         "proof_cancel",
         "proof_fixture_action",

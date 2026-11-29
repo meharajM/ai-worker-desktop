@@ -30,7 +30,7 @@ Once published, use the [AI-Worker Tauri releases](https://github.com/meharajM/a
 | Debian/Ubuntu x64 or ARM64 | `.deb` |
 | Other Linux x64 or ARM64 | `.AppImage` |
 
-The workflow publishes Tauri builds on a separate prerelease channel while the repository completes its Electron-to-Tauri transition. That keeps the existing public release channel intact.
+The workflow prepares Tauri builds as a draft on a separate prerelease channel while the repository completes its Electron-to-Tauri transition. A maintainer must review and explicitly publish the draft; it does not alter the existing public release channel automatically.
 
 ## First launch
 

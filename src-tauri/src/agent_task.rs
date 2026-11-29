@@ -115,6 +115,7 @@ pub(crate) fn run_readonly<R: Runtime>(
         false,
         false,
         || false,
+        &mut |_, _| {},
     )
 }
 
@@ -147,7 +148,29 @@ pub(crate) fn run_controlled<R: Runtime>(
     )
 }
 
+#[cfg(test)]
 pub(crate) fn run_controlled_live<R: Runtime>(
+    app: &AppHandle<R>,
+    request: &TaskRequest,
+    infer: impl FnMut(&str) -> Result<String, String>,
+    ask_parent: impl FnMut(String) -> Result<String, String>,
+    approve_write: impl FnMut(&TaskRequest, &Workspace, &StagedWrite) -> Result<(), String>,
+    online_allowed: impl Fn() -> bool,
+    cancelled: impl Fn() -> bool,
+) -> Result<TaskResult, String> {
+    run_controlled_live_with_events(
+        app,
+        request,
+        infer,
+        ask_parent,
+        approve_write,
+        online_allowed,
+        cancelled,
+        |_, _| {},
+    )
+}
+
+pub(crate) fn run_controlled_live_with_events<R: Runtime>(
     app: &AppHandle<R>,
     request: &TaskRequest,
     mut infer: impl FnMut(&str) -> Result<String, String>,
@@ -155,6 +178,7 @@ pub(crate) fn run_controlled_live<R: Runtime>(
     mut approve_write: impl FnMut(&TaskRequest, &Workspace, &StagedWrite) -> Result<(), String>,
     online_allowed: impl Fn() -> bool,
     cancelled: impl Fn() -> bool,
+    mut on_action: impl FnMut(&str, Option<&str>),
 ) -> Result<TaskResult, String> {
     run_validated(
         app,
@@ -166,6 +190,7 @@ pub(crate) fn run_controlled_live<R: Runtime>(
         true,
         true,
         online_allowed,
+        &mut on_action,
     )
 }
 
@@ -179,6 +204,7 @@ fn run_validated<R: Runtime>(
     interactive_without_workspace: bool,
     writes_allowed: bool,
     online_allowed: impl Fn() -> bool,
+    on_action: &mut impl FnMut(&str, Option<&str>),
 ) -> Result<TaskResult, String> {
     let root = validate_task_scope(request, online_allowed())?;
     if cancelled() {
@@ -228,6 +254,7 @@ fn run_validated<R: Runtime>(
             }
             match workspace.read(relative) {
                 Ok(contents) => {
+                    on_action("read", Some(relative));
                     let contents = bounded_observation(&contents, MAX_OBSERVATION_CHARS);
                     push_observation(
                         &mut observations,
@@ -275,6 +302,7 @@ fn run_validated<R: Runtime>(
                 }
                 let workspace = workspace.as_ref().ok_or_else(no_workspace_error)?;
                 let listing = workspace.list(&path).map_err(|error| error.to_string())?;
+                on_action("list", Some(&path));
                 let result = serde_json::to_string(&listing)
                     .map_err(|_| "Could not encode workspace listing.".to_owned())?;
                 push_observation(
@@ -295,6 +323,7 @@ fn run_validated<R: Runtime>(
                 }
                 let workspace = workspace.as_ref().ok_or_else(no_workspace_error)?;
                 let contents = workspace.read(&path).map_err(|error| error.to_string())?;
+                on_action("read", Some(&path));
                 push_observation(
                     &mut observations,
                     Observation {
@@ -316,6 +345,7 @@ fn run_validated<R: Runtime>(
                 let results = workspace
                     .search(&path, &query)
                     .map_err(|error| error.to_string())?;
+                on_action("search", Some(&path));
                 let result = serde_json::to_string(&results)
                     .map_err(|_| "Could not encode workspace search results.".to_owned())?;
                 push_observation(
@@ -341,7 +371,9 @@ fn run_validated<R: Runtime>(
                 let proposal = workspace
                     .stage_write(&path, &content)
                     .map_err(|error| error.to_string())?;
+                on_action("write_review", Some(&path));
                 approve_write(request, workspace, &proposal)?;
+                on_action("write_applied", Some(&path));
                 if cancelled() {
                     return Err("Task cancelled.".into());
                 }
@@ -398,6 +430,7 @@ fn run_validated<R: Runtime>(
                     return Err("Task cancelled.".into());
                 }
                 sources.push(document.url.clone());
+                on_action(expected_tool, None);
                 let observation = Observation {
                     tool: "web_read",
                     path: Some(document.url),
@@ -418,6 +451,7 @@ fn run_validated<R: Runtime>(
                     return Err("AI-Worker reached its parent-question limit.".into());
                 }
                 let answer = ask_parent(question)?;
+                on_action("parent_answer", None);
                 if cancelled() {
                     return Err("Task cancelled.".into());
                 }

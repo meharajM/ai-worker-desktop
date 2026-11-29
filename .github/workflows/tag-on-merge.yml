@@ -20,8 +20,10 @@ jobs:
 
       - name: Determine Bump Type
         id: bump_type
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
-          TITLE="${{ github.event.pull_request.title }}"
+          TITLE="$PR_TITLE"
           # Get the first word (before the first colon, trimmed)
           FIRST_WORD=$(echo "$TITLE" | cut -d':' -f1 | head -n1 | xargs | tr '[:upper:]' '[:lower:]')
           
