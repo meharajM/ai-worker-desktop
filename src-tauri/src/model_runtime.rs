@@ -179,7 +179,10 @@ impl ModelRuntime {
         };
         check_cancelled(cancelled)?;
         self.check_running()?;
-        let ollama = infer_ollama(prompt, cancelled, structured_output)?;
+        let keep_alive = crate::preferences::get(app)
+            .map(|preferences| preferences.resource_preset.ollama_keep_alive())
+            .unwrap_or_else(|_| crate::preferences::ResourcePreset::LowImpact.ollama_keep_alive());
+        let ollama = infer_ollama(prompt, cancelled, structured_output, keep_alive)?;
         check_cancelled(cancelled)?;
         if let Some(result) = ollama {
             return Ok(result);
@@ -992,11 +995,13 @@ fn ollama_generation_request(
     model: &str,
     prompt: &str,
     structured_output: bool,
+    keep_alive: &str,
 ) -> serde_json::Value {
     let mut request = serde_json::json!({
         "model": model,
         "prompt": prompt,
         "stream": false,
+        "keep_alive": keep_alive,
         // Leave enough room for models that still emit hidden reasoning even
         // when their explicit thinking mode is disabled. The bridge returns
         // only `response`, so this budget bounds user-visible output as well.
@@ -1018,11 +1023,12 @@ fn infer_ollama(
     prompt: &str,
     cancelled: Option<&AtomicBool>,
     structured_output: bool,
+    keep_alive: &str,
 ) -> Result<Option<LocalInferenceResult>, &'static str> {
     let Some(model) = ollama_catalog_model()? else {
         return Ok(None);
     };
-    let body = ollama_generation_request(&model, prompt, structured_output).to_string();
+    let body = ollama_generation_request(&model, prompt, structured_output, keep_alive).to_string();
     let response = ollama_request(
         "POST",
         "/api/generate",
@@ -1237,10 +1243,11 @@ mod tests {
             serde_json::from_str(&completion_body_json("Return one action.").unwrap()).unwrap();
         assert_eq!(llama["response_format"]["type"], "json_object");
 
-        let ollama = ollama_generation_request("gemma3:1b", "Return one action.", true);
+        let ollama = ollama_generation_request("gemma3:1b", "Return one action.", true, "30s");
         assert_eq!(ollama["format"], "json");
+        assert_eq!(ollama["keep_alive"], "30s");
         assert!(
-            ollama_generation_request("gemma3:1b", "Answer normally.", false)
+            ollama_generation_request("gemma3:1b", "Answer normally.", false, "5m")
                 .get("format")
                 .is_none()
         );
@@ -1350,13 +1357,15 @@ mod tests {
 
     #[test]
     fn ollama_qwen_request_disables_hidden_reasoning_for_bounded_tool_output() {
-        let request = ollama_generation_request("qwen3-vl:4b", "Return JSON.", false);
+        let request = ollama_generation_request("qwen3-vl:4b", "Return JSON.", false, "30s");
         assert_eq!(request["think"], false);
+        assert_eq!(request["keep_alive"], "30s");
         assert_eq!(request["options"]["num_predict"], 512);
         assert_eq!(request["stream"], false);
 
-        let other_model = ollama_generation_request("gemma3:4b", "Return text.", false);
+        let other_model = ollama_generation_request("gemma3:4b", "Return text.", false, "5m");
         assert!(other_model.get("think").is_none());
+        assert_eq!(other_model["keep_alive"], "5m");
 
         let thinking_only = serde_json::json!({
             "response": "",

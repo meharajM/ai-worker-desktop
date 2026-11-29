@@ -41,6 +41,10 @@ test('MCP task lifecycle uses authenticated Tauri routes and filters task respon
       response.writeHead(status, { 'Content-Type': 'application/json' })
       response.end(JSON.stringify(value))
     }
+    if (request.method === 'GET' && request.url === '/.well-known/agent-card.json') {
+      send(200, { name: 'AI-Worker test bridge' })
+      return
+    }
     if (request.headers.authorization !== `Bearer ${token}`) {
       send(401, { error: 'Invalid local bridge token.' })
       return

@@ -10,7 +10,11 @@ const config = JSON.parse(fs.readFileSync(path.join(tauriRoot, 'tauri.conf.json'
 
 test('Tauri bundle carries the standalone MCP adapter and its runtime packages', () => {
   assert.equal(config.bundle.active, true, 'Tauri build emits installable app bundles')
-  assert.ok(config.bundle.targets.includes('app'), 'the app bundle is built on the current platform')
+  assert.ok(config.bundle.targets.includes('dmg'))
+  assert.ok(config.bundle.targets.includes('nsis'))
+  assert.ok(config.bundle.targets.includes('appimage'))
+  assert.ok(config.bundle.targets.includes('deb'))
+  assert.deepEqual(config.bundle.windows.webviewInstallMode, { type: 'downloadBootstrapper', silent: true })
   const resources = config.bundle.resources
   assert.ok(resources && !Array.isArray(resources), 'Tauri resources use an explicit source-to-target map')
 
@@ -18,6 +22,8 @@ test('Tauri bundle carries the standalone MCP adapter and its runtime packages',
   const scriptTarget = 'mcp/scripts/ai-worker-readonly-mcp.mjs'
   assert.equal(resources[scriptSource], scriptTarget)
   assert.ok(fs.statSync(path.resolve(tauriRoot, scriptSource)).isFile())
+  assert.equal(resources['../.build/tauri-runtime/'], 'mcp/runtime/')
+  assert.match(config.build.beforeBuildCommand, /tauri:prepare-runtime/)
 
   const resourceNodeModules = path.posix.normalize(path.posix.join(path.posix.dirname(scriptTarget), '..', 'node_modules'))
   const electronResources = packageConfig.build.extraResources
@@ -42,6 +48,14 @@ test('Tauri bundle carries the standalone MCP adapter and its runtime packages',
 
   const docs = fs.readFileSync(path.join(repoRoot, 'docs/AI_WORKER_READINESS_MCP.md'), 'utf8')
   assert.match(docs, /mcp\/scripts\/ai-worker-readonly-mcp\.mjs/)
-  assert.match(docs, /Install Node\.js 22\.12 or newer separately/)
-  assert.match(docs, /does not edit host configuration automatically/)
+  assert.match(docs, /No Node install, source checkout, or manual path copying is required/)
+  assert.match(docs, /adds a local MCP entry to that host's user configuration and preserves unrelated settings/)
+
+  const workflow = fs.readFileSync(path.join(repoRoot, '.github/workflows/release-tauri.yml'), 'utf8')
+  assert.match(workflow, /Upload stable Debian package and checksum/)
+  assert.match(workflow, /linux-x64-deb=AI-Worker-linux-x64\.deb/)
+  assert.match(workflow, /linux-arm64-deb=AI-Worker-linux-arm64\.deb/)
+  const installer = fs.readFileSync(path.join(repoRoot, 'scripts/install.sh'), 'utf8')
+  assert.match(installer, /apt-get install -y --no-install-recommends "\$asset_path"/)
+  assert.match(installer, /\$\{asset_key\}-deb/)
 })

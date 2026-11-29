@@ -18,6 +18,11 @@ test('stdio MCP handshake exposes status, inference and desktop-approved tasks w
   const promptSeen = []
   const hostSessions = new Set()
   const httpServer = createServer(async (request, response) => {
+    if (request.method === 'GET' && request.url === '/.well-known/agent-card.json') {
+      response.writeHead(200, { 'Content-Type': 'application/json' })
+      response.end(JSON.stringify({ name: 'AI-Worker test bridge' }))
+      return
+    }
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
@@ -147,9 +152,13 @@ test('stdio MCP handshake exposes status, inference and desktop-approved tasks w
       port: null,
       token: null,
     }))
+    const stoppedStatus = await client.callTool({ name: 'get_runtime_status', arguments: {} })
+    assert.equal(stoppedStatus.isError, true)
+    assert.match(stoppedStatus.content[0].text, /Automatic startup is disabled by AI_WORKER_AUTOSTART/i)
     const stoppedResult = await client.callTool({ name: 'ask_local', arguments: { prompt: 'Should fail while stopped.' } })
     assert.equal(stoppedResult.isError, true)
     assert.match(stoppedResult.content[0].text, /not running/i)
+    assert.match(stoppedResult.content[0].text, /Automatic startup is disabled by AI_WORKER_AUTOSTART/i)
     assert.equal(promptSeen.length, 3)
   } finally {
     await client.close().catch(() => {})
@@ -164,6 +173,11 @@ test('separate MCP host processes keep task and activity sessions distinct', asy
   const hostSessions = new Set()
   const taskBodies = []
   const server = createServer(async (request, response) => {
+    if (request.method === 'GET' && request.url === '/.well-known/agent-card.json') {
+      response.writeHead(200, { 'Content-Type': 'application/json' })
+      response.end(JSON.stringify({ name: 'AI-Worker test bridge' }))
+      return
+    }
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))

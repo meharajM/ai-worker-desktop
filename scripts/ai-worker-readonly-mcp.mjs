@@ -137,6 +137,19 @@ function getLocalEndpoint({ profile = 'all' } = {}) {
   return { port: runtime.port, token: runtime.token }
 }
 
+async function isBridgeReachable(profile = 'all') {
+  try {
+    const { port } = getLocalEndpoint({ profile })
+    const response = await fetch(`http://127.0.0.1:${port}/.well-known/agent-card.json`, {
+      redirect: 'error',
+      signal: AbortSignal.timeout(1_000),
+    })
+    return response.ok
+  } catch {
+    return false
+  }
+}
+
 function validateTauriExecutable(candidate) {
   const executable = path.resolve(candidate)
   try {
@@ -239,63 +252,65 @@ function releaseStartupLock(lock) {
 }
 
 async function ensureTauriRuntime() {
+  if (await isBridgeReachable('tauri')) return
+  let initialError = new Error('AI-Worker local bridge is not responding or its heartbeat is stale. Start AI-Worker and retry.')
   try {
     getLocalEndpoint({ profile: 'tauri' })
-    return
-  } catch (initialError) {
-    if (['false', '0'].includes(process.env.AI_WORKER_AUTOSTART?.trim().toLowerCase())) {
-      throw new Error(`${initialError instanceof Error ? initialError.message : 'AI-Worker is not running.'} Automatic startup is disabled by AI_WORKER_AUTOSTART.`)
-    }
-    if (!runtimeStartPromise) {
-      runtimeStartPromise = (async () => {
-        const deadline = Date.now() + RUNTIME_START_TIMEOUT_MS
-        while (Date.now() < deadline) {
+  } catch (error) {
+    initialError = error
+  }
+  if (['false', '0'].includes(process.env.AI_WORKER_AUTOSTART?.trim().toLowerCase())) {
+    throw new Error(`${initialError instanceof Error ? initialError.message : 'AI-Worker is not running.'} Automatic startup is disabled by AI_WORKER_AUTOSTART.`)
+  }
+  if (!runtimeStartPromise) {
+    runtimeStartPromise = (async () => {
+      const deadline = Date.now() + RUNTIME_START_TIMEOUT_MS
+      while (Date.now() < deadline) {
+        if (await isBridgeReachable('tauri')) return
+        const startupLock = acquireStartupLock()
+        if (startupLock) {
           try {
-            getLocalEndpoint({ profile: 'tauri' })
-            return
-          } catch {
-            const startupLock = acquireStartupLock()
-            if (startupLock) {
-              try {
-                try {
-                  getLocalEndpoint({ profile: 'tauri' })
-                  return
-                } catch {}
-                const executable = findTauriExecutable()
-                if (!executable) {
-                  throw new Error('AI-Worker background app was not found. Open AI-Worker once or set AI_WORKER_TAURI_EXECUTABLE to its Tauri executable.')
-                }
-                let launchError
-                const child = spawn(executable, ['--worker-service'], {
-                  cwd: path.dirname(executable),
-                  detached: true,
-                  stdio: 'ignore',
-                  windowsHide: true,
-                })
-                child.once('error', error => { launchError = error })
-                child.unref()
-                while (Date.now() < deadline) {
-                  if (launchError) throw new Error(`Could not start AI-Worker background app: ${launchError.message}`)
-                  try {
-                    getLocalEndpoint({ profile: 'tauri' })
-                    return
-                  } catch {
-                    await sleep(250)
-                  }
-                }
-                throw new Error('AI-Worker background app did not become ready within 30 seconds. Open AI-Worker and check its local model and bridge status.')
-              } finally {
-                releaseStartupLock(startupLock)
-              }
+            if (await isBridgeReachable('tauri')) return
+            const executable = findTauriExecutable()
+            if (!executable) {
+              throw new Error('AI-Worker background app was not found. Open AI-Worker once or set AI_WORKER_TAURI_EXECUTABLE to its Tauri executable.')
             }
-            await sleep(250)
+            let launchError
+            const child = spawn(executable, ['--worker-service'], {
+              cwd: path.dirname(executable),
+              detached: true,
+              stdio: 'ignore',
+              windowsHide: true,
+            })
+            child.once('error', error => { launchError = error })
+            child.unref()
+            while (Date.now() < deadline) {
+              if (launchError) throw new Error(`Could not start AI-Worker background app: ${launchError.message}`)
+              if (await isBridgeReachable('tauri')) return
+              await sleep(250)
+            }
+            throw new Error('AI-Worker background app did not become ready within 30 seconds. Open AI-Worker and check its local model and bridge status.')
+          } finally {
+            releaseStartupLock(startupLock)
           }
         }
-        throw new Error('AI-Worker background app did not become ready within 30 seconds. Open AI-Worker and check its local model and bridge status.')
-      })().finally(() => { runtimeStartPromise = undefined })
-    }
-    return runtimeStartPromise
+        await sleep(250)
+      }
+      throw new Error('AI-Worker background app did not become ready within 30 seconds. Open AI-Worker and check its local model and bridge status.')
+    })().finally(() => { runtimeStartPromise = undefined })
   }
+  return runtimeStartPromise
+}
+
+async function ensureAppRuntime() {
+  if (await isBridgeReachable()) return
+  if (!getRuntimeStatus().appRunning) return ensureTauriRuntime()
+  try {
+    getLocalEndpoint()
+  } catch {
+    return
+  }
+  await ensureTauriRuntime()
 }
 
 function isAbsolutePath(value) {
@@ -306,6 +321,7 @@ async function askLocal(prompt) {
   if (typeof prompt !== 'string' || prompt.trim().length === 0 || prompt.length > MAX_PROMPT_LENGTH) {
     throw new Error(`Provide a non-empty prompt up to ${MAX_PROMPT_LENGTH} characters.`)
   }
+  await ensureAppRuntime()
   const { port, token } = getLocalEndpoint()
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
@@ -575,12 +591,17 @@ const server = new McpServer({ name: 'ai_worker_readonly', version: '1.0.0' })
 
 server.registerTool('get_runtime_status', {
   title: 'Get AI-Worker readiness',
-  description: 'Read non-sensitive AI-Worker app, privacy-mode, and local-model readiness metadata. Reads a small metadata-only snapshot and does not inspect chat, memory, workspace files, credentials, or connected services.',
+  description: 'Start AI-Worker’s background app if stopped, then read non-sensitive app, privacy-mode, and local-model readiness metadata. Reads a small metadata-only snapshot and does not inspect chat, memory, workspace files, credentials, or connected services.',
   inputSchema: {},
-  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-}, async () => ({
-  content: [{ type: 'text', text: JSON.stringify(getRuntimeStatus(), null, 2) }],
-}))
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+}, async () => {
+  try {
+    await ensureAppRuntime()
+    return { content: [{ type: 'text', text: JSON.stringify(getRuntimeStatus(), null, 2) }] }
+  } catch (error) {
+    return { content: [{ type: 'text', text: error instanceof Error ? error.message : 'AI-Worker could not be started.' }], isError: true }
+  }
+})
 
 server.registerTool('ask_local', {
   title: 'Ask AI-Worker on-device',

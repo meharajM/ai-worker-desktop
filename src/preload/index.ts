@@ -101,6 +101,10 @@ const electronAPI = {
         openExternal: (url: string) => ipcRenderer.invoke('shell:open-external', url),
     },
 
+    chrome: {
+        openRemoteDebuggingSettings: () => ipcRenderer.invoke('chrome:open-remote-debugging-settings'),
+    },
+
     // App info
     app: {
         getVersion: () => ipcRenderer.invoke('app:get-version'),

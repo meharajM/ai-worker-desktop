@@ -20,6 +20,15 @@ pub enum ResourcePreset {
     Balanced,
 }
 
+impl ResourcePreset {
+    pub(crate) fn ollama_keep_alive(self) -> &'static str {
+        match self {
+            Self::LowImpact => "30s",
+            Self::Balanced => "5m",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum IdlePolicy {
@@ -192,6 +201,12 @@ mod tests {
         Manager,
     };
     use tauri_plugin_store::StoreExt;
+
+    #[test]
+    fn resource_presets_set_distinct_ollama_idle_windows() {
+        assert_eq!(ResourcePreset::LowImpact.ollama_keep_alive(), "30s");
+        assert_eq!(ResourcePreset::Balanced.ollama_keep_alive(), "5m");
+    }
 
     struct TestDirectory(PathBuf);
 

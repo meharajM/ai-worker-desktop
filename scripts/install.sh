@@ -58,7 +58,21 @@ manifest_path="${temporary_dir}/install-manifest.txt"
 manifest_url="${DOWNLOAD_ROOT}/${release_tag}/install-manifest.txt"
 curl -fsSL "$manifest_url" -o "$manifest_path" || say_error "The latest installer manifest could not be downloaded."
 asset_key="${platform_key}-${architecture_key}"
-asset_name="$(awk -F= -v key="$asset_key" '$1 == key { print substr($0, index($0, "=") + 1); exit }' "$manifest_path")"
+asset_name=""
+package_format="appimage"
+if [ "$platform_key" = "linux" ] && command -v apt-get >/dev/null 2>&1 && command -v dpkg >/dev/null 2>&1 &&
+  { [ "$(id -u)" -eq 0 ] || command -v sudo >/dev/null 2>&1; }; then
+  deb_asset_key="${asset_key}-deb"
+  deb_asset_name="$(awk -F= -v key="$deb_asset_key" '$1 == key { print substr($0, index($0, "=") + 1); exit }' "$manifest_path")"
+  if [ -n "$deb_asset_name" ]; then
+    asset_key="$deb_asset_key"
+    asset_name="$deb_asset_name"
+    package_format="deb"
+  fi
+fi
+if [ -z "$asset_name" ]; then
+  asset_name="$(awk -F= -v key="$asset_key" '$1 == key { print substr($0, index($0, "=") + 1); exit }' "$manifest_path")"
+fi
 [ -n "$asset_name" ] || say_error "No installer is published for ${asset_key}."
 case "$asset_name" in
   *[!A-Za-z0-9._-]*|*/*) say_error "The release contains an invalid installer filename." ;;
@@ -110,6 +124,22 @@ if [ "$platform_key" = "macos" ]; then
   fi
   printf 'AI-Worker was installed to %s\n' "$app_path"
   open "$app_path" || printf 'Open AI-Worker from your Applications folder.\n'
+elif [ "$package_format" = "deb" ]; then
+  if [ "$(id -u)" -eq 0 ]; then
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$asset_path" \
+      || say_error "Could not install the Debian package and its required system libraries."
+  elif command -v sudo >/dev/null 2>&1; then
+    sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$asset_path" \
+      || say_error "Could not install the Debian package and its required system libraries."
+  else
+    say_error "Installing the Debian package needs root or sudo so apt can install its required system libraries."
+  fi
+  printf 'AI-Worker was installed from %s\n' "$asset_name"
+  if app_path="$(command -v ai-worker-tauri)"; then
+    nohup "$app_path" >/dev/null 2>&1 </dev/null &
+  else
+    printf 'Open AI-Worker from your desktop application menu.\n'
+  fi
 else
   install_dir="${HOME}/.local/bin"
   mkdir -p "$install_dir"

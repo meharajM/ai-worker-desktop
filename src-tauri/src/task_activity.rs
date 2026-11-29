@@ -94,9 +94,14 @@ pub(crate) fn close_after_idle<R: tauri::Runtime>(
         .load(Ordering::Acquire);
     let app = app.clone();
     thread::spawn(move || {
-        thread::sleep(IDLE_CLOSE_AFTER);
-        if !is_idle() {
-            return;
+        loop {
+            thread::sleep(IDLE_CLOSE_AFTER);
+            if !app.state::<ActivityWindowState>().is_current(generation) {
+                return;
+            }
+            if is_idle() {
+                break;
+            }
         }
         let main_thread_app = app.clone();
         if let Err(error) = app.run_on_main_thread(move || {

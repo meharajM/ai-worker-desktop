@@ -47,26 +47,19 @@ function TaskRow({ task }: { task: ActivityTask }) {
   const state = states[task.state]
   const context = task.handoffContext
   return (
-    <li className="min-w-0 py-4">
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <p className="flex items-center gap-2 text-xs font-semibold" role="status">
-          <span
-            aria-hidden="true"
-            className="size-2 shrink-0 rounded-full"
-            style={{ backgroundColor: state.color }}
-          />
-          {state.label}
+    <li className="min-w-0 py-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="inline-flex items-center gap-2 rounded-full bg-[var(--color-card-dark)] px-2.5 py-1 text-xs font-medium" role="status">
+          <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: state.color }} />{state.label}
         </p>
         {task.modelTurns > 0 && (
-          <span className="text-xs tabular-nums text-[var(--color-text-secondary)]">
-            Model pass {task.modelTurns}
-          </span>
+          <span className="text-[11px] tabular-nums text-[var(--color-text-muted)]">{task.modelTurns} model passes</span>
         )}
       </div>
-      <h2 className="mt-2 max-h-28 overflow-auto whitespace-pre-wrap break-words text-sm font-medium leading-5">
+      <h2 className="mt-3 max-h-36 overflow-auto whitespace-pre-wrap break-words text-sm font-medium leading-6">
         {task.prompt}
       </h2>
-      <p className="mt-1 break-words text-xs text-[var(--color-text-secondary)]">
+      <p className="mt-2 break-words text-xs text-[var(--color-text-muted)]">
         {[
           context?.sourceAgent,
           task.protocol,
@@ -74,7 +67,7 @@ function TaskRow({ task }: { task: ActivityTask }) {
         ].filter(Boolean).join(' · ')}
       </p>
       {task.webAccess && (
-        <p className="mt-2 rounded-md border border-amber-500/40 p-2 text-xs leading-5 text-amber-100" role="status">
+        <p className="mt-3 rounded-lg bg-[var(--color-warning-bg)] p-3 text-xs leading-5 text-[var(--color-text-primary)]" role="status">
           Public web access is enabled. Search terms and URL paths and queries are sent as supplied. Outbound
           request planning uses the host task prompt and public web results, not workspace files or handoff notes.
           AI-Worker does not attach saved cookies or account credentials. Do not include secrets in the task prompt
@@ -83,7 +76,7 @@ function TaskRow({ task }: { task: ActivityTask }) {
       )}
       {'hint' in state && <p className="mt-2 text-xs leading-5">{state.hint}</p>}
       {context && (context.summary || context.workingDirectory || context.constraints.length > 0 || context.relevantFiles.length > 0) && (
-        <details className="mt-2 text-xs leading-5 text-[var(--color-text-secondary)]">
+        <details className="mt-3 border-t border-[var(--color-border)] pt-3 text-xs leading-5 text-[var(--color-text-secondary)]">
           <summary className="cursor-pointer font-medium">Handoff context</summary>
           <dl className="mt-2 space-y-2 break-words pl-3">
             {context.summary && <div><dt className="font-semibold">Summary</dt><dd className="whitespace-pre-wrap">{context.summary}</dd></div>}
@@ -129,36 +122,40 @@ export function TaskActivityWindow() {
 
   return (
     <main className="flex h-full min-h-0 flex-col bg-[var(--color-bg-dark)] text-[var(--color-text-primary)]">
-      <header className="shrink-0 border-b border-[var(--color-border)] px-4 pb-3 pt-4 sm:px-5">
-        <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-[var(--color-text-secondary)]">AI-Worker</p>
+      <header className="shrink-0 border-b border-[var(--color-border)] px-5 pb-4 pt-5">
+        <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--color-primary)]">AI-Worker</p>
         <h1 className="mt-1 text-lg font-semibold tracking-tight">Task activity</h1>
+        <p className="mt-1 text-xs text-[var(--color-text-secondary)]">Local work from connected agents</p>
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 sm:px-5">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5">
         {unavailable && <p className="py-4 text-sm" role="status">Activity unavailable. Retrying…</p>}
         {!unavailable && snapshot === null && <p className="py-4 text-sm" role="status">Loading tasks…</p>}
         {!unavailable && snapshot && snapshot.hostSessions.length > 0 && (
-          <section aria-label="Connected host sessions" className="border-b border-[var(--color-border)] py-3">
-            <h2 className="text-xs font-semibold">Connected hosts <span className="font-normal text-[var(--color-text-secondary)]">{snapshot.hostSessions.length}</span></h2>
-            <ul className="mt-2 flex flex-wrap gap-1.5">
+          <section aria-label="Connected host sessions" className="border-b border-[var(--color-border)] py-4">
+            <h2 className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Connected hosts <span className="ml-1 text-[var(--color-text-secondary)]">{snapshot.hostSessions.length}</span></h2>
+            <ul className="mt-2 flex flex-wrap gap-2">
               {snapshot.hostSessions.map(session => (
-                <li key={session.id} className="rounded border border-[var(--color-border)] px-2 py-1 font-mono text-[11px]">
+                <li key={session.id} className="max-w-full truncate rounded-md bg-[var(--color-card-dark)] px-2.5 py-1.5 font-mono text-[10px] text-[var(--color-text-secondary)]">
                   {session.id.slice(0, 16)}
                 </li>
               ))}
             </ul>
           </section>
         )}
-        {!unavailable && snapshot?.tasks.length === 0 && (
-          <p className="py-4 text-sm text-[var(--color-text-secondary)]" role="status">
-            No recent tasks. New background tasks appear here.
-          </p>
+        {snapshot?.tasks.length ? <section aria-label="Recent handoffs">
+          <h2 className="pt-4 text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Recent handoffs</h2>
+          <ul className="divide-y divide-[var(--color-border)]">
+            {snapshot.tasks.map(task => <TaskRow key={task.id} task={task} />)}
+          </ul>
+        </section> : !unavailable && snapshot && (
+          <div className="py-10 text-center" role="status">
+            <p className="text-sm font-medium">No recent handoffs</p>
+            <p className="mt-1 text-xs text-[var(--color-text-secondary)]">Tasks from connected agents will appear here.</p>
+          </div>
         )}
-        <ul className="divide-y divide-[var(--color-border)]">
-          {snapshot?.tasks.map(task => <TaskRow key={task.id} task={task} />)}
-        </ul>
       </div>
-      <footer className="shrink-0 border-t border-[var(--color-border)] px-4 py-3 text-xs text-[var(--color-text-secondary)] sm:px-5">
-        Tasks continue if you close this window.
+      <footer className="shrink-0 border-t border-[var(--color-border)] px-5 py-3 text-xs text-[var(--color-text-muted)]">
+        Background tasks continue when this window closes.
       </footer>
     </main>
   )

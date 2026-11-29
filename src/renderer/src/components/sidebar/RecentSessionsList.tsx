@@ -64,7 +64,8 @@ export function RecentSessionsList({ onViewChange }: RecentSessionsListProps) {
         </h3>
         <button
           onClick={handleCreateSession}
-          className="text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition-colors p-1"
+          aria-label="New chat session"
+          className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--color-text-muted)] hover:bg-[var(--color-surface)] hover:text-[var(--color-text-primary)] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]"
           title="New Chat Session"
         >
           <Plus size={14} />
@@ -78,20 +79,15 @@ export function RecentSessionsList({ onViewChange }: RecentSessionsListProps) {
           return (
             <div
               key={session.id}
-              onClick={() => {
-                setActiveSession(session.id)
-                onViewChange?.('chat')
-              }}
-              className={`group relative flex items-center justify-between py-2 px-2 -mx-2 rounded-lg cursor-pointer transition-all
+              className={`group relative flex items-center gap-1 py-1 px-1 -mx-1 rounded-lg transition-colors focus-within:bg-[var(--color-surface)]
                 ${isActive 
-                  ? 'bg-[var(--color-surface)] text-[var(--color-text-primary)] shadow-sm' 
+                  ? 'bg-[var(--color-surface)] text-[var(--color-text-primary)]'
                   : 'text-[var(--color-text-muted)] hover:bg-[var(--color-surface)] hover:text-[var(--color-text-primary)]'
                 }`}
             >
-              <div className="flex items-center gap-3 overflow-hidden">
-                <MessageSquare size={14} className="flex-shrink-0 opacity-70" />
-                
-                {editingId === session.id ? (
+              {editingId === session.id ? (
+                <div className="flex min-w-0 flex-1 items-center gap-2 px-1">
+                  <MessageSquare size={14} aria-hidden="true" className="flex-shrink-0 opacity-70" />
                   <input
                     autoFocus
                     type="text"
@@ -99,31 +95,32 @@ export function RecentSessionsList({ onViewChange }: RecentSessionsListProps) {
                     onChange={(e) => setEditTitle(e.target.value)}
                     onBlur={() => saveTitle(session.id)}
                     onKeyDown={(e) => handleKeyDown(e, session.id)}
-                    onClick={(e) => e.stopPropagation()}
-                    className="flex-1 bg-[var(--color-input-bg)] text-[var(--color-text-primary)] text-xs px-2 py-1 rounded outline-none border border-[var(--color-primary)] w-full"
+                    aria-label="Chat title"
+                    className="flex-1 min-w-0 bg-[var(--color-input-bg)] text-[var(--color-text-primary)] text-xs px-2 py-1 rounded outline-none border border-[var(--color-primary)]"
                   />
-                ) : (
-                  <span className="text-xs font-medium truncate">
-                    {session.title}
-                  </span>
-                )}
-
-                {/* Pulsing indicator for actively running sessions */}
-                {isProcessing && (
+                </div>
+              ) : (
+                <button type="button" onClick={() => { setActiveSession(session.id); onViewChange?.('chat') }}
+                  aria-current={isActive ? 'page' : undefined}
+                  className="flex min-h-9 min-w-0 flex-1 items-center gap-3 rounded-md px-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]">
+                  <MessageSquare size={14} aria-hidden="true" className="flex-shrink-0 opacity-70" />
+                  <span className="min-w-0 flex-1 truncate text-xs font-medium">{session.title}</span>
+                  {isProcessing && (
                   <span
                     className="flex-shrink-0 w-2 h-2 rounded-full bg-[var(--color-primary)]"
                     style={{ animation: 'pulse-dot 1.4s ease-in-out infinite' }}
-                    title="Processing..."
+                    aria-label="Processing"
                   />
-                )}
-              </div>
+                  )}
+                </button>
+              )}
 
               {editingId !== session.id && (
-                <div className={`flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity ${isActive ? 'opacity-100' : ''}`}>
-                  <button onClick={(e) => startEditing(e, session)} className="p-1 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] rounded">
+                <div className={`flex shrink-0 items-center gap-0.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity ${isActive ? 'opacity-100' : ''}`}>
+                  <button aria-label={`Rename ${session.title}`} title="Rename chat" onClick={(e) => startEditing(e, session)} className="flex h-8 w-8 items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]">
                     <Edit2 size={12} />
                   </button>
-                  <button onClick={(e) => handleDelete(e, session.id)} className="p-1 text-[var(--color-text-muted)] hover:text-[var(--color-error)] rounded">
+                  <button aria-label={`Delete ${session.title}`} title="Delete chat" onClick={(e) => handleDelete(e, session.id)} className="flex h-8 w-8 items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-error)] rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]">
                     <Trash2 size={12} />
                   </button>
                 </div>

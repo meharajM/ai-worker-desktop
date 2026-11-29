@@ -20,8 +20,8 @@ AI-Worker adapter ── authenticated loopback ──► Tauri task manager
 
 | Tool | What it does |
 | --- | --- |
-| `get_runtime_status` | Reads app availability, privacy mode, and model readiness from local metadata. |
-| `ask_local` | Sends a bounded prompt to the on-device model. It does not use chat history, memory, files, or tools. |
+| `get_runtime_status` | Starts the background app if stopped, then reads app availability, privacy mode, and model readiness from local metadata. |
+| `ask_local` | Starts the background app if stopped, then sends a bounded prompt to the on-device model. It does not use chat history, memory, files, or tools. |
 | `run_agent_task` | Backward-compatible synchronous handoff. Optional workspace access is limited to bounded list/read/search under the root supplied by the host; this route cannot write. |
 | `start_agent_task` | Starts a bounded background task and returns a task ID. Reads are automatic inside the supplied workspace; an explicitly requested public research task can use the web capability when enabled in AI-Worker Settings; a proposed write pauses for exact-content desktop approval. |
 | `get_agent_task` | Reads task state, a pending parent question, or the completed result and sources, which may be relative workspace paths or public HTTPS URLs. |
@@ -34,11 +34,11 @@ Requesting `capabilities:["workspace"]` is the host's explicit workspace grant; 
 
 ## Background worker and session windows
 
-Starting this stdio server starts the Tauri app with `--worker-service` when no live Tauri bridge is found. Worker mode starts the local bridge and tray service without opening the full app window. Opening AI-Worker normally still opens the full app; Tauri's single-instance handler routes that launch to an existing worker process. The compact Task activity window appears when a host session connects or a task runs, then closes after 20 seconds without active work. Closing that window does not stop tasks or the bridge.
+Starting this stdio server starts the Tauri app with `--worker-service` when no live Tauri bridge is found. If the app stops while the MCP host stays connected, every runtime tool call checks for a live app and restarts it when needed. Worker mode starts the local bridge and tray service without opening the full app window. Opening AI-Worker normally still opens the full app; Tauri's single-instance handler routes that launch to an existing worker process. The compact Task activity window appears when a host session connects or a task runs, then closes 20 seconds after all tasks and host sessions are idle. Missed host heartbeats expire after 45 seconds. Closing the window does not stop tasks or the bridge.
 
 Each stdio process gets a generated host session ID. A host that multiplexes conversations through one process can pass a stable `hostSessionId` to `start_agent_task` or `run_agent_task`; each task keeps its own task ID, workspace root, and handoff context. The activity window shows host sessions separately and labels tasks with their session. The service tracks up to 16 live sessions and expires missed heartbeats after 45 seconds; the adapter heartbeats every 15 seconds. Up to four tasks may be active at once.
 
-For development, the adapter looks for `src-tauri/target/debug/ai-worker-tauri` (or the platform executable) beside the source checkout. Packaged macOS builds are resolved beside the app's resources. Set `AI_WORKER_TAURI_EXECUTABLE` to the Tauri executable path when the installed layout differs. Set `AI_WORKER_AUTOSTART=false` only when deliberately disabling service startup, such as in tests; runtime tools then report that AI-Worker must be opened manually.
+For development, the adapter looks for `src-tauri/target/debug/ai-worker-tauri` (or the platform executable) beside the source checkout. Packaged macOS builds are resolved beside the app's resources. Set `AI_WORKER_TAURI_EXECUTABLE` to the Tauri executable path when the installed layout differs. Set `AI_WORKER_AUTOSTART=false` only when deliberately disabling service startup, such as in tests; runtime tool calls then return an error explaining that automatic startup is disabled.
 
 Use the asynchronous lifecycle for long or cancellable work: start once, poll status, relay `pendingQuestion` when state is `waiting_for_parent`, answer with that task and question ID, then poll for a terminal result. A completed result is returned to the MCP host without a separate release approval; the host may be remote. The synchronous read-only `run_agent_task` remains available for simple tasks but cannot pause for a parent answer or be cancelled after it starts. Tasks live in process memory and are lost when AI-Worker exits or restarts. Asynchronous cancellation is cooperative; a task may remain `cancelling` until an in-progress local generation stops. Do not treat it as cancelled until status says `cancelled`.
 

@@ -642,10 +642,8 @@ impl TaskManager {
     }
 
     fn close_activity_if_idle<R: Runtime>(&self, app: &AppHandle<R>) {
-        if !self.has_active_tasks() {
-            let tasks = self.clone();
-            crate::task_activity::close_after_idle(app, move || !tasks.has_active_tasks());
-        }
+        let tasks = self.clone();
+        crate::task_activity::close_after_idle(app, move || !tasks.has_active_work());
     }
 
     fn approve_write<R: Runtime>(
@@ -2704,6 +2702,8 @@ mod tests {
                 .connected_sessions,
             2
         );
+        assert!(manager.has_active_host_sessions());
+        assert!(manager.has_active_work());
 
         let first_task_id = "a".repeat(64);
         let second_task_id = "b".repeat(64);
@@ -2764,6 +2764,15 @@ mod tests {
                 .connected_sessions,
             1
         );
+        assert!(manager.has_active_host_sessions());
+        assert_eq!(
+            manager
+                .close_host_session(second.as_bytes())
+                .unwrap()
+                .connected_sessions,
+            0
+        );
+        assert!(!manager.has_active_host_sessions());
     }
 
     #[test]

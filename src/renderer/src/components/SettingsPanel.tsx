@@ -160,12 +160,12 @@ export function SettingsPanel({ onClose, initialSection = 'privacy' }: SettingsP
     ]
 
     return (
-        <div className="flex-1 flex overflow-hidden">
+        <div className="flex-1 flex min-h-0 min-w-0 overflow-hidden">
             {/* Sidebar styling matched exactly to Co-Worker Hub */}
-            <div className="w-64 flex-shrink-0 bg-[var(--color-card-dark)] flex flex-col h-full border-r border-[var(--color-border)] transition-all duration-300">
+            <aside aria-label="Settings sections" className="hidden min-[760px]:flex w-56 lg:w-64 flex-shrink-0 bg-[var(--color-card-dark)] flex-col min-h-0 border-r border-[var(--color-border)] transition-all duration-300">
                 <SidebarHeader />
 
-                <div className="flex-1 overflow-y-auto px-5 py-4">
+                <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-4">
                     <h3 className="text-[10px] font-[var(--font-weight-bold)] text-[var(--color-text-dim)] tracking-wider uppercase mb-3">
                         Settings
                     </h3>
@@ -174,7 +174,8 @@ export function SettingsPanel({ onClose, initialSection = 'privacy' }: SettingsP
                             <button
                                 key={section.id}
                                 onClick={() => setActiveSection(section.id)}
-                                className={`w-full flex items-center gap-3 px-2 py-2 -mx-2 rounded-lg text-xs font-medium transition-colors ${activeSection === section.id
+                                aria-current={activeSection === section.id ? 'page' : undefined}
+                                className={`w-full flex items-center gap-3 px-2 py-2 -mx-2 rounded-lg text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)] ${activeSection === section.id
                                     ? 'bg-[var(--color-surface)] text-[var(--color-text-primary)]'
                                     : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface)]'
                                     }`}
@@ -196,14 +197,21 @@ export function SettingsPanel({ onClose, initialSection = 'privacy' }: SettingsP
                     >
                         <div className="flex items-center gap-3">
                             <ArrowLeft size={16} className="text-[var(--color-text-dim)] group-hover:text-[var(--color-text-primary)]" />
-                            <span className="text-xs font-medium">Back to Hub</span>
+                            <span className="text-xs font-medium">Back to chat</span>
                         </div>
                     </button>
                 </div>
-            </div>
+            </aside>
 
-            {/* Content pane with darker background for contrast with the Settings panel elements */}
-            <div className="flex-1 min-w-0 overflow-y-auto p-10 bg-[var(--color-bg-dark)]">
+            <div className="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden bg-[var(--color-bg-dark)]">
+              <div className="min-[760px]:hidden shrink-0 border-b border-[var(--color-border)] p-3">
+                <label htmlFor="settings-section" className="sr-only">Settings section</label>
+                <select id="settings-section" value={activeSection} onChange={(event) => setActiveSection(event.target.value as SettingsSection)}
+                    className="w-full min-h-10 rounded-lg border border-[var(--color-border)] bg-[var(--color-card-elevated)] px-3 text-sm text-[var(--color-text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]">
+                    {sections.map((section) => <option key={section.id} value={section.id}>{section.label}</option>)}
+                </select>
+              </div>
+              <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain p-4 sm:p-6 lg:p-10">
                 {activeSection === 'privacy' && (
                     <div className="max-w-3xl">
                         <h3 className="text-xl font-bold mb-2">Privacy & Connectivity</h3>
@@ -561,6 +569,7 @@ export function SettingsPanel({ onClose, initialSection = 'privacy' }: SettingsP
                         </div>
                     )
                 }
+              </div>
             </div>
         </div>
     )

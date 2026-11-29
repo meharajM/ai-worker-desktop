@@ -13,31 +13,32 @@
  */
 
 :root {
+  color-scheme: dark;
   /* ── Colors ──────────────────────────────────────────────────────── */
-  --color-primary: #007AFF;
-  --color-primary-hover: #0056CC;
-  --color-accent: #00A896;
-  --color-brand-teal: #00A896;
-  --color-brand-teal-hover: #008577;
+  --color-primary: #0A84FF;
+  --color-primary-hover: #0071E3;
+  --color-accent: #0A84FF;
+  --color-brand-teal: #0A84FF;
+  --color-brand-teal-hover: #0071E3;
   
-  --color-bg-dark: #000000;
-  --color-card-dark: #1C1C1E;
-  --color-card-elevated: #2C2C2E;
-  --color-surface: #3A3A3C;
-  --color-surface-hover: #48484A;
-  --color-input-bg: rgba(255, 255, 255, 0.08);
-  --color-border: rgba(255, 255, 255, 0.1);
-  --color-border-hover: rgba(255, 255, 255, 0.2);
+  --color-bg-dark: #15171A;
+  --color-card-dark: #1D2024;
+  --color-card-elevated: #25292E;
+  --color-surface: #2B3036;
+  --color-surface-hover: #363C43;
+  --color-input-bg: rgba(255, 255, 255, 0.045);
+  --color-border: rgba(226, 232, 240, 0.11);
+  --color-border-hover: rgba(226, 232, 240, 0.2);
 
   /* Gradient - Apple-style, refined, minimal */
   --gradient-text: linear-gradient(135deg, #007AFF 0%, #00A896 100%);
   --gradient-card: linear-gradient(180deg, rgba(255,255,255,0.05) 0%, transparent 100%);
 
   /* Text */
-  --color-text-primary: rgba(255, 255, 255, 0.9);
-  --color-text-secondary: rgba(255, 255, 255, 0.7);
-  --color-text-muted: rgba(255, 255, 255, 0.5);
-  --color-text-dim: rgba(255, 255, 255, 0.3);
+  --color-text-primary: #F1F3F5;
+  --color-text-secondary: #B8C0C9;
+  --color-text-muted: #929BA5;
+  --color-text-dim: #77818C;
 
   /* Status & Agents */
   --color-success: #30D158;
@@ -74,15 +75,15 @@
   --glass-shadow-subtle: 0 2px 8px rgba(0, 0, 0, 0.2);
 
   /* ── ToolCallList tokens ───────────────────────────────────────── */
-  --color-tool-bg: #1C1C1E;
-  --color-tool-border: rgba(255, 255, 255, 0.08);
-  --color-tool-text: rgba(255, 255, 255, 0.9);
-  --color-tool-text-muted: rgba(255, 255, 255, 0.5);
-  --color-tool-text-dim: rgba(255, 255, 255, 0.3);
-  --color-tool-finding-bg: rgba(0, 0, 0, 0.3);
-  --color-tool-finding-border: rgba(255, 255, 255, 0.1);
-  --color-tool-badge-bg: rgba(255, 255, 255, 0.08);
-  --color-tool-chip-bg: rgba(255, 255, 255, 0.06);
+  --color-tool-bg: #1D2024;
+  --color-tool-border: rgba(226, 232, 240, 0.1);
+  --color-tool-text: #F1F3F5;
+  --color-tool-text-muted: #B8C0C9;
+  --color-tool-text-dim: #929BA5;
+  --color-tool-finding-bg: rgba(0, 0, 0, 0.2);
+  --color-tool-finding-border: rgba(226, 232, 240, 0.1);
+  --color-tool-badge-bg: rgba(226, 232, 240, 0.08);
+  --color-tool-chip-bg: rgba(226, 232, 240, 0.06);
 
   /* ── Scrollbar ─────────────────────────────────────────────────── */
   --color-scrollbar-thumb: rgba(255, 255, 255, 0.2);
@@ -246,29 +247,30 @@
 
 /* ── Light Theme ─────────────────────────────────────────────────── */
 [data-theme="light"] {
-  --color-primary: #007AFF;
-  --color-primary-hover: #0056CC;
-  --color-accent: #0D9488;
-  --color-brand-teal: #0D9488;
-  --color-brand-teal-hover: #0F766E;
+  color-scheme: light;
+  --color-primary: #0071E3;
+  --color-primary-hover: #005BB8;
+  --color-accent: #0071E3;
+  --color-brand-teal: #0071E3;
+  --color-brand-teal-hover: #005BB8;
   
-  --color-bg-dark: #F5F5F7;
+  --color-bg-dark: #F1F3F5;
   --color-card-dark: #FFFFFF;
   --color-card-elevated: #FFFFFF;
-  --color-surface: #F5F5F7;
-  --color-surface-hover: #E8E8ED;
-  --color-input-bg: rgba(0, 0, 0, 0.04);
-  --color-border: rgba(0, 0, 0, 0.1);
-  --color-border-hover: rgba(0, 0, 0, 0.2);
+  --color-surface: #E7EBEF;
+  --color-surface-hover: #DCE2E8;
+  --color-input-bg: rgba(22, 30, 38, 0.045);
+  --color-border: rgba(34, 45, 56, 0.12);
+  --color-border-hover: rgba(34, 45, 56, 0.2);
 
   --gradient-text: linear-gradient(135deg, #007AFF 0%, #0D9488 100%);
   --gradient-card: linear-gradient(180deg, rgba(255,255,255,1) 0%, rgba(245,245,247,1) 100%);
 
   /* Text - High contrast */
-  --color-text-primary: #1D1D1F;
-  --color-text-secondary: #424245;
-  --color-text-muted: #6E6E73;
-  --color-text-dim: #A1A1A6;
+  --color-text-primary: #1B232B;
+  --color-text-secondary: #48535E;
+  --color-text-muted: #66727E;
+  --color-text-dim: #78838E;
 
   /* Status */
   --color-success: #34C759;

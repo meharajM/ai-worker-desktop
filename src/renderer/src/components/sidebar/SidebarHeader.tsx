@@ -11,8 +11,8 @@ export function SidebarHeader() {
         <span className="text-sm font-bold tracking-tight text-[var(--color-text-primary)]">
           AI-WORKER
         </span>
-        <span className="text-[10px] uppercase font-bold text-[var(--color-text-muted)] tracking-wider">
-          Your AI Co-Worker Hub
+        <span className="text-[10px] uppercase font-medium text-[var(--color-text-muted)] tracking-wider">
+          Local task handoffs
         </span>
       </div>
     </div>

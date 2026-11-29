@@ -99,6 +99,11 @@ test('prefers live Linux Tauri profile over an earlier stale Electron profile', 
   const data = path.join(home, 'xdg-data')
   const requests = []
   const bridge = createServer(async (request, response) => {
+    if (request.method === 'GET' && request.url === '/.well-known/agent-card.json') {
+      response.writeHead(200, { 'Content-Type': 'application/json' })
+      response.end(JSON.stringify({ name: 'AI-Worker test bridge' }))
+      return
+    }
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
     const body = JSON.parse(Buffer.concat(chunks))
@@ -143,6 +148,11 @@ test('selects the freshest macOS profile for inference and keeps delegation on T
   const tauri = path.join(base, tauriIdentifier)
   const requests = []
   const bridge = createServer(async (request, response) => {
+    if (request.method === 'GET' && request.url === '/.well-known/agent-card.json') {
+      response.writeHead(200, { 'Content-Type': 'application/json' })
+      response.end(JSON.stringify({ name: 'AI-Worker test bridge' }))
+      return
+    }
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
     const body = JSON.parse(Buffer.concat(chunks))

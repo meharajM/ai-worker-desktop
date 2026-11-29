@@ -25,9 +25,10 @@ function loadEnv() {
     const execPath = fs.existsSync(electronExecutable) ? electronExecutable : 'electron';
 
     // Temp file for upload test
-    const tempDir = os.tmpdir();
-    const tempFilePath = path.join(tempDir, 'test-upload.txt');
+    const uploadTestDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-worker-upload-test-'));
+    const tempFilePath = path.join(uploadTestDir, 'test-upload.txt');
     fs.writeFileSync(tempFilePath, 'This is a test file for upload tool.');
+    const electronDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-worker-playwright-electron-'));
 
     let electronApp;
     let testWindow;
@@ -40,7 +41,8 @@ function loadEnv() {
         electronApp = await electron.launch({
             executablePath: execPath,
             args: [
-                path.join(__dirname, '../out/main/index.js')
+                path.join(__dirname, '../out/main/index.js'),
+                `--user-data-dir=${electronDataDir}`,
             ],
             timeout: 120000,
             env: {
@@ -464,7 +466,7 @@ function loadEnv() {
         console.error('\n❌ TEST FAILED:', error);
         process.exitCode = 1;
     } finally {
-        if (fs.existsSync(tempFilePath)) fs.unlinkSync(tempFilePath);
+        if (fs.existsSync(uploadTestDir)) fs.rmSync(uploadTestDir, { recursive: true, force: true });
         if (filesystemTestDir && fs.existsSync(filesystemTestDir)) fs.rmSync(filesystemTestDir, { recursive: true, force: true });
         if (testWindow && !testWindow.isClosed() && filesystemServerId) {
             await testWindow.evaluate(id => window.electron.mcp.disconnect(id), filesystemServerId).catch(() => {});
@@ -476,5 +478,6 @@ function loadEnv() {
             }, previousPrivacyMode).catch(() => {});
         }
         if (electronApp) await electronApp.close();
+        if (fs.existsSync(electronDataDir)) fs.rmSync(electronDataDir, { recursive: true, force: true });
     }
 })();

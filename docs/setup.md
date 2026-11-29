@@ -27,7 +27,7 @@ Tauri's dev hook prepares the MCP runtime and builds the frontend. Install or st
 npm run tauri:build
 ```
 
-The platform installer is written under `src-tauri/target/release/bundle/`. Tauri release builds run from `tauri-v<package-version>` tags using [.github/workflows/release-tauri.yml](../.github/workflows/release-tauri.yml). It publishes `.dmg` files for both Mac architectures, a Windows x64 `.exe`, and Linux x64/ARM64 `.AppImage` packages. Linux builds also create `.deb` files.
+The platform installer is written under `src-tauri/target/release/bundle/`. Tauri release builds run from `tauri-v<package-version>` tags using [.github/workflows/release-tauri.yml](../.github/workflows/release-tauri.yml). It publishes `.dmg` files for both Mac architectures, a Windows x64 `.exe`, and Linux x64/ARM64 `.AppImage` and `.deb` packages.
 
 ## Connect local agents
 
