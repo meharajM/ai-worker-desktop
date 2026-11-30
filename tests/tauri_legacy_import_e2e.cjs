@@ -137,12 +137,19 @@ async function main() {
   try {
     browser = await chromium.launch({ executablePath, headless: true })
     context = await browser.newContext()
+    const startupFailurePage = await context.newPage()
+    await startupFailurePage.route('**/assets/LocalApp-*.js', (route) => route.abort())
+    await startupFailurePage.goto(`http://127.0.0.1:${address.port}/`, { waitUntil: 'networkidle' })
+    await startupFailurePage.getByRole('heading', { name: 'AI-Worker couldn’t start' }).waitFor()
+    await startupFailurePage.getByText('The app interface failed to load.').waitFor()
+    await startupFailurePage.close()
+
     const page = await context.newPage()
     const pageErrors = []
     page.on('pageerror', (error) => pageErrors.push(error.message))
 
     await page.goto(`http://127.0.0.1:${address.port}/`, { waitUntil: 'networkidle' })
-    await page.getByRole('button', { name: 'settings', exact: true }).click()
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
     const fileInput = page.locator('#legacy-export-file')
     const upload = async (name, json) => fileInput.setInputFiles({
       name,
@@ -164,7 +171,7 @@ async function main() {
     assert.equal(history.sessions.length, 2, 'same archive retry must not duplicate sessions')
     assert.equal(history.turns.length, 2, 'same archive retry must not duplicate turns')
 
-    await page.getByRole('button', { name: 'chat', exact: true }).click()
+    await page.getByRole('button', { name: 'Local chat', exact: true }).click()
     await page.getByText('Imported text for E2E.').waitFor()
     await page.reload({ waitUntil: 'networkidle' })
     await page.getByText('Imported text for E2E.').waitFor()
@@ -172,7 +179,7 @@ async function main() {
     assert.equal(history.sessions.length, 2, 'reload must retain both sessions')
     assert.equal(history.turns.length, 2, 'reload must retain both turns')
 
-    await page.getByRole('button', { name: 'settings', exact: true }).click()
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
     await upload('utf8-limit.json', createArchive('too-long-session', '界'.repeat(128), 'Must not import.'))
     await page.getByRole('alert').filter({ hasText: 'invalid chat session' }).waitFor()
     history = await readHistoryCounts(page)
