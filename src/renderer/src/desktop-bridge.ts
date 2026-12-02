@@ -12,6 +12,8 @@ const ERROR_MESSAGES = {
   unavailable: 'Native bridge unavailable in browser preview.',
   protocol_error: 'Native bridge returned an invalid response.',
   transport_error: 'Native bridge request failed.',
+  chat_cancelled: 'Reply stopped.',
+  chat_memory: 'Insufficient memory for local inference.',
 } as const
 
 export type DesktopBridgeErrorCode = keyof typeof ERROR_MESSAGES
@@ -74,11 +76,13 @@ export type LocalChatReply = Identity & {
   model: string
 }
 
+type LocalChatEvent = { type: 'ready' } | { type: 'token'; content: string }
+
 type Identity = { protocolVersion: number; ownerId: string; sessionId: string; requestId: string }
 type OpenRequest = Omit<Identity, 'sessionId'>
 type NativeRequest = OpenRequest | Identity | (Identity & { preferences: DesktopPreferences })
-type NativeCommand = 'bridge_open_session' | 'bridge_get_status' | 'bridge_get_preferences' | 'bridge_update_preferences' | 'chat_local' | 'model_catalog' | 'model_import' | 'model_install' | 'model_cancel_import' | 'model_cancel_install' | 'memory_preview_archive' | 'memory_import_archive'
-type Invoke = <T>(command: NativeCommand, args: { request: NativeRequest; prompt?: string; archiveJson?: string; onProgress?: Channel<ModelImportProgress>; importRequestId?: string; installRequestId?: string; modelId?: string }) => Promise<T>
+type NativeCommand = 'bridge_open_session' | 'bridge_get_status' | 'bridge_get_preferences' | 'bridge_update_preferences' | 'chat_local' | 'chat_local_stream' | 'chat_local_cancel' | 'model_catalog' | 'model_import' | 'model_install' | 'model_cancel_import' | 'model_cancel_install' | 'memory_preview_archive' | 'memory_import_archive'
+type Invoke = <T>(command: NativeCommand, args: { request: NativeRequest; prompt?: string; archiveJson?: string; onProgress?: Channel<ModelImportProgress>; onEvent?: Channel<LocalChatEvent>; chatRequestId?: string; importRequestId?: string; installRequestId?: string; modelId?: string }) => Promise<T>
 
 export type ModelCandidate = {
   id: string
@@ -237,7 +241,7 @@ function parsePendingWriteApproval(value: unknown): PendingWriteApproval | null 
 
 function writeApprovalError(error: unknown): DesktopBridgeError {
   if (isRecord(error) && typeof error.code === 'string' && Object.hasOwn(ERROR_MESSAGES, error.code) &&
-      !['unavailable', 'protocol_error', 'transport_error'].includes(error.code)) {
+      ['invalid_request', 'unauthorized', 'stale_session', 'internal'].includes(error.code)) {
     return new DesktopBridgeError(error.code as DesktopBridgeErrorCode)
   }
   return new DesktopBridgeError('transport_error')
@@ -298,7 +302,7 @@ export function createDesktopBridgeClient(platform: { isTauri: () => boolean; in
   }
 
   function nativeError(error: unknown): DesktopBridgeError {
-    if (object(error) && typeof error.code === 'string' && Object.hasOwn(ERROR_MESSAGES, error.code) && error.code !== 'unavailable' && error.code !== 'protocol_error' && error.code !== 'transport_error') {
+    if (object(error) && typeof error.code === 'string' && Object.hasOwn(ERROR_MESSAGES, error.code) && ['invalid_request', 'unauthorized', 'stale_session', 'internal'].includes(error.code)) {
       return new DesktopBridgeError(error.code as DesktopBridgeErrorCode)
     }
     return new DesktopBridgeError('transport_error')
@@ -329,6 +333,18 @@ export function createDesktopBridgeClient(platform: { isTauri: () => boolean; in
     return reply
   }
 
+  function validateLocalChatReply(value: unknown, identity: Identity): LocalChatReply {
+    const reply = validateIdentity(value, identity)
+    if (Object.keys(reply).sort().join(',') !== 'content,model,ownerId,protocolVersion,provider,requestId,sessionId' ||
+      typeof reply.content !== 'string' || new TextEncoder().encode(reply.content).byteLength > 64 * 1024 ||
+      !['Ollama (local)', 'llama.cpp'].includes(String(reply.provider)) ||
+      typeof reply.model !== 'string' || reply.model.length === 0 || reply.model.length > 128 ||
+      !/^[A-Za-z0-9._:/-]+$/.test(reply.model)) {
+      throw new DesktopBridgeError('protocol_error')
+    }
+    return reply as LocalChatReply
+  }
+
   function validatePreferencesReply(value: unknown, identity: Identity): DesktopPreferencesReply {
     const reply = validateIdentity(value, identity)
     if (Object.keys(reply).sort().join(',') !== 'ownerId,preferences,protocolVersion,requestId,sessionId' || !validPreferences(reply.preferences)) {
@@ -347,7 +363,7 @@ export function createDesktopBridgeClient(platform: { isTauri: () => boolean; in
     command: Exclude<NativeCommand, 'bridge_open_session'>,
     preferences: DesktopPreferences | undefined,
     validate: (reply: unknown, identity: Identity) => T,
-    extraArgs: { prompt?: string; archiveJson?: string; onProgress?: Channel<ModelImportProgress>; importRequestId?: string; installRequestId?: string; modelId?: string } = {},
+    extraArgs: { prompt?: string; archiveJson?: string; onProgress?: Channel<ModelImportProgress>; onEvent?: Channel<LocalChatEvent>; chatRequestId?: string; importRequestId?: string; installRequestId?: string; modelId?: string } = {},
     mapError: (error: unknown) => DesktopBridgeError = nativeError,
   ): Promise<T> {
     if (!platform.isTauri()) throw new DesktopBridgeError('unavailable')
@@ -408,17 +424,44 @@ export function createDesktopBridgeClient(platform: { isTauri: () => boolean; in
       if (typeof prompt !== 'string' || prompt.trim().length === 0 || prompt.length > 8_000) {
         return Promise.reject(new DesktopBridgeError('invalid_request'))
       }
-      return correlatedRequest('chat_local', undefined, (value, identity) => {
+      return correlatedRequest('chat_local', undefined, validateLocalChatReply, { prompt })
+    },
+    async sendLocalChatStream(prompt: string, chatRequestId: string, onEvent: (event: LocalChatEvent) => void): Promise<LocalChatReply> {
+      if (!platform.isTauri()) throw new DesktopBridgeError('unavailable')
+      if (typeof prompt !== 'string' || prompt.trim().length === 0 || prompt.length > 8_000 || !validId(chatRequestId)) {
+        throw new DesktopBridgeError('invalid_request')
+      }
+      let active = true
+      let received = 0
+      const encoder = new TextEncoder()
+      const channel = new Channel<LocalChatEvent>((event) => {
+        if (!active || !object(event)) return
+        if (event.type === 'ready') onEvent({ type: 'ready' })
+        if (event.type !== 'token' || typeof event.content !== 'string' || !event.content || event.content.length > 64 * 1024) return
+        received += encoder.encode(event.content).byteLength
+        if (received <= 64 * 1024) onEvent({ type: 'token', content: event.content })
+      })
+      try {
+        return await correlatedRequest('chat_local_stream', undefined, validateLocalChatReply, { prompt, chatRequestId, onEvent: channel }, (error) => {
+          if (error === 'local inference cancelled') return new DesktopBridgeError('chat_cancelled')
+          if (error === "This local model is too large for this machine's memory. Choose a smaller installed model." ||
+              error === 'System memory is critically low. Close other apps and retry.') return new DesktopBridgeError('chat_memory', error)
+          return nativeError(error)
+        })
+      } finally {
+        active = false
+      }
+    },
+    cancelLocalChat(chatRequestId: string): Promise<boolean> {
+      if (!validId(chatRequestId)) return Promise.reject(new DesktopBridgeError('invalid_request'))
+      return correlatedRequest('chat_local_cancel', undefined, (value, identity) => {
         const reply = validateIdentity(value, identity)
-        if (Object.keys(reply).sort().join(',') !== 'content,model,ownerId,protocolVersion,provider,requestId,sessionId' ||
-          typeof reply.content !== 'string' || new TextEncoder().encode(reply.content).byteLength > 64 * 1024 ||
-          !['Ollama (local)', 'llama.cpp'].includes(String(reply.provider)) ||
-          typeof reply.model !== 'string' || reply.model.length === 0 || reply.model.length > 128 ||
-          !/^[A-Za-z0-9._:/-]+$/.test(reply.model)) {
+        if (Object.keys(reply).sort().join(',') !== 'ownerId,protocolVersion,requestId,sessionId,started' ||
+          typeof reply.started !== 'boolean') {
           throw new DesktopBridgeError('protocol_error')
         }
-        return reply as LocalChatReply
-      }, { prompt })
+        return reply.started
+      }, { chatRequestId })
     },
     previewMemoryArchive(archiveJson: string): Promise<MemoryArchivePreview> {
       if (typeof archiveJson !== 'string' || archiveJson.length === 0 ||

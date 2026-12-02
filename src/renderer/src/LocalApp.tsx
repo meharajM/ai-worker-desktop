@@ -20,6 +20,7 @@ type LocalChatMessage = {
   content: string
   provider?: 'Ollama (local)' | 'llama.cpp'
   model?: string
+  status?: TerminalTurn['status']
 }
 
 const LOCAL_CHAT_STORAGE_KEY = 'ai-worker.local-chat.v1'
@@ -102,7 +103,7 @@ function legacyTurns(messages: LocalChatMessage[]): TerminalTurn[] {
 function messagesFromTurns(turns: TerminalTurn[]): LocalChatMessage[] {
   return turns.flatMap((turn) => [
     ...(turn.userText ? [{ id: `${turn.turnId}-user`, role: 'user' as const, content: turn.userText }] : []),
-    ...(turn.assistantText ? [{ id: `${turn.turnId}-assistant`, role: 'assistant' as const, content: turn.assistantText }] : []),
+    ...(turn.assistantText || turn.status !== 'completed' ? [{ id: `${turn.turnId}-assistant`, role: 'assistant' as const, content: turn.assistantText, status: turn.status }] : []),
   ]).slice(-MAX_LOCAL_CHAT_MESSAGES)
 }
 
@@ -172,6 +173,23 @@ function formatBytes(bytes: number) {
   return `${Math.round(bytes / 1024 ** 2)} MB`
 }
 
+function ChatMessageArticle({ message }: { message: LocalChatMessage }) {
+  return (
+    <article className="flex min-w-0 gap-3 text-sm">
+      <span className={`mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg ${message.role === 'user' ? 'bg-[var(--color-surface)] text-[var(--color-text-secondary)]' : 'bg-[var(--color-primary-bg)] text-[var(--color-primary)]'}`}>
+        {message.role === 'user' ? <UserRound size={15} aria-hidden="true" /> : <Bot size={15} aria-hidden="true" />}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="mb-1 text-xs font-semibold text-[var(--color-text-secondary)]">{message.role === 'user' ? 'You' : `AI-Worker · ${message.provider ?? 'local'}`}</p>
+        <p className="whitespace-pre-wrap break-words leading-6">{message.content}</p>
+        {message.status === 'canceled' && <p className="text-xs text-[var(--color-text-muted)]">Reply stopped.</p>}
+        {message.status === 'failed' && <p className="text-xs text-[var(--color-text-muted)]">Reply interrupted.</p>}
+        {message.role === 'assistant' && message.model && <p className="mt-2 text-[11px] text-[var(--color-text-muted)]">Model · {message.model}</p>}
+      </div>
+    </article>
+  )
+}
+
 export function LocalApp() {
   const [view, setView] = useState<View>('chat')
   const [status, setStatus] = useState('Checking native bridge…')
@@ -181,6 +199,9 @@ export function LocalApp() {
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
   const [historyReady, setHistoryReady] = useState(false)
   const [chatBusy, setChatBusy] = useState(false)
+  const [partialReply, setPartialReply] = useState('')
+  const [stopState, setStopState] = useState<'waiting' | 'ready' | 'stopping'>('waiting')
+  const chatRequest = useRef<string | null>(null)
   const [chatError, setChatError] = useState('')
   const [chatStorageWarning, setChatStorageWarning] = useState('')
   const [preferenceLoadState, setPreferenceLoadState] = useState<PreferenceLoadState>('idle')
@@ -450,6 +471,19 @@ export function LocalApp() {
     void selectSession(null)
   }, [chatBusy, selectSession])
 
+  const stopChat = async () => {
+    const requestId = chatRequest.current
+    if (!requestId || stopState !== 'ready') return
+    setStopState('stopping')
+    try {
+      await desktopBridge.cancelLocalChat(requestId)
+    } catch (error) {
+      if (chatRequest.current !== requestId) return
+      setStopState('ready')
+      setChatError(safeError(error))
+    }
+  }
+
   const sendChat = useCallback(async () => {
     const prompt = text.trim()
     if (!prompt || chatBusyRef.current || !historyReady) return
@@ -459,6 +493,7 @@ export function LocalApp() {
     }
     chatBusyRef.current = true
     setChatBusy(true)
+    setStopState('waiting')
     const userMessage: LocalChatMessage = {
       id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
       role: 'user',
@@ -479,20 +514,37 @@ export function LocalApp() {
       setText('')
       setChatError('')
       const turnId = crypto.randomUUID()
-      let assistantMessage: LocalChatMessage | null = null
+      let partial = ''
+      let assistantMessage: LocalChatMessage = { id: `${turnId}-assistant`, role: 'assistant', content: '' }
+      let turnStatus: TerminalTurn['status'] = 'completed'
+      chatRequest.current = turnId
       try {
-        const reply = await desktopBridge.sendLocalChat(buildLocalChatPrompt(messages, prompt))
-        assistantMessage = {
-          id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
-          role: 'assistant',
-          content: reply.content,
-          provider: reply.provider,
-          model: reply.model,
-        }
+        const reply = await desktopBridge.sendLocalChatStream(buildLocalChatPrompt(messages, prompt), turnId, (event) => {
+          if (chatRequest.current !== turnId) return
+          if (event.type === 'ready') {
+            if (mounted.current) setStopState('ready')
+            else void desktopBridge.cancelLocalChat(turnId).catch(() => {})
+          } else {
+            partial += event.content
+            setPartialReply(partial)
+          }
+        })
+        assistantMessage = { ...assistantMessage, content: reply.content, provider: reply.provider, model: reply.model }
       } catch (error) {
-        setChatError(error instanceof DesktopBridgeError && error.code === 'transport_error'
-          ? 'The local model is unavailable or still loading. Check On-device model setup in Settings and retry.'
-          : safeError(error))
+        turnStatus = error instanceof DesktopBridgeError && error.code === 'chat_cancelled' ? 'canceled' : 'failed'
+        assistantMessage = { ...assistantMessage, content: partial, status: turnStatus }
+        if (turnStatus === 'failed') {
+          setChatError(error instanceof DesktopBridgeError && error.code === 'transport_error'
+            ? 'The local model is unavailable or still loading. Check On-device model setup in Settings and retry.'
+            : safeError(error))
+        }
+      } finally {
+        chatRequest.current = null
+        setStopState('waiting')
+        setPartialReply('')
+      }
+      if (assistantMessage.content || turnStatus !== 'completed') {
+        setMessages((current) => [...current, assistantMessage].slice(-MAX_LOCAL_CHAT_MESSAGES))
       }
 
       try {
@@ -500,19 +552,14 @@ export function LocalApp() {
           turnId,
           sessionId,
           userText: prompt,
-          assistantText: assistantMessage?.content ?? '',
-          status: assistantMessage ? 'completed' : 'failed',
+          assistantText: assistantMessage.content,
+          status: turnStatus,
           endedAt: new Date().toISOString(),
         })
-        if (assistantMessage) setMessages((current) => [...current, assistantMessage!].slice(-MAX_LOCAL_CHAT_MESSAGES))
         await refreshSessions()
         setChatStorageWarning('')
       } catch (error) {
         setChatStorageWarning(historyErrorMessage(error))
-        if (assistantMessage) {
-          setChatError('The local model replied, but the turn could not be saved to local chat history.')
-          setMessages((current) => [...current, assistantMessage!].slice(-MAX_LOCAL_CHAT_MESSAGES))
-        }
       }
     } catch (error) {
       setChatStorageWarning(historyErrorMessage(error))
@@ -574,6 +621,7 @@ export function LocalApp() {
     return () => {
       current = false
       mounted.current = false
+      if (chatRequest.current) void desktopBridge.cancelLocalChat(chatRequest.current).catch(() => {})
       checkGeneration.current += 1
       historyGeneration.current += 1
       historyRef.current?.close()
@@ -714,19 +762,9 @@ export function LocalApp() {
                       <Button type="button" variant="secondary" size="sm" onClick={() => setView('settings')}>Choose a model</Button>
                     </div>
                   )}
-                  {messages.map((message) => (
-                    <article key={message.id} className="flex min-w-0 gap-3 text-sm">
-                      <span className={`mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg ${message.role === 'user' ? 'bg-[var(--color-surface)] text-[var(--color-text-secondary)]' : 'bg-[var(--color-primary-bg)] text-[var(--color-primary)]'}`}>
-                        {message.role === 'user' ? <UserRound size={15} aria-hidden="true" /> : <Bot size={15} aria-hidden="true" />}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p className="mb-1 text-xs font-semibold text-[var(--color-text-secondary)]">{message.role === 'user' ? 'You' : `AI-Worker · ${message.provider ?? 'local'}`}</p>
-                        <p className="whitespace-pre-wrap break-words leading-6">{message.content}</p>
-                        {message.role === 'assistant' && message.model && <p className="mt-2 text-[11px] text-[var(--color-text-muted)]">Model · {message.model}</p>}
-                      </div>
-                    </article>
-                  ))}
-                  {chatBusy && <p role="status" aria-live="polite" className="text-sm text-[var(--color-text-secondary)]">Waiting for the local model…</p>}
+                  {messages.map((message) => <ChatMessageArticle key={message.id} message={message} />)}
+                  {partialReply && <ChatMessageArticle message={{ id: 'streaming', role: 'assistant', content: partialReply }} />}
+                  {chatBusy && !partialReply && chatRequest.current && <p role="status" className="text-sm text-[var(--color-text-secondary)]">Waiting for the local model…</p>}
                   {chatError && <p role="alert" className="rounded-lg border border-red-500/40 bg-[var(--color-error-bg)] p-3 text-sm text-[var(--color-text-primary)]">{chatError} No cloud fallback was used.</p>}
                   {chatStorageWarning && <p role="status" className="text-xs text-[var(--color-warning)]">{chatStorageWarning}</p>}
                 </div>
@@ -749,9 +787,13 @@ export function LocalApp() {
                   />
                   <div className="flex items-center justify-between gap-3 px-1 pt-1">
                     <p className="text-[10px] text-[var(--color-text-muted)]">Enter to send · Shift + Enter for a new line</p>
-                    <Button type="button" size="sm" onClick={() => void sendChat()} disabled={!text.trim() || chatBusy || !historyReady || !desktopBridge.isAvailable() || !modelCatalog?.selectedModel}>
-                      {chatBusy ? 'Thinking…' : 'Send'}
-                    </Button>
+                    {chatBusy ? (
+                      <Button type="button" size="sm" onClick={() => void stopChat()} disabled={stopState !== 'ready'}>
+                        {stopState === 'stopping' ? 'Stopping…' : 'Stop'}
+                      </Button>
+                    ) : (
+                      <Button type="button" size="sm" onClick={() => void sendChat()} disabled={!text.trim() || !historyReady || !desktopBridge.isAvailable() || !modelCatalog?.selectedModel}>Send</Button>
+                    )}
                   </div>
                 </div>
               </footer>

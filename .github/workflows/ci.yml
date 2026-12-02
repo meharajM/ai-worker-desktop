@@ -55,6 +55,7 @@ jobs:
 
       - name: Run Tauri native and task activity checks
         run: |
+          npm run tauri:prepare-runtime
           cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
           cargo test --locked --manifest-path src-tauri/Cargo.toml
           npm run test:tauri:activity
