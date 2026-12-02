@@ -36,6 +36,7 @@ const OLLAMA_INFERENCE_TIMEOUT: Duration = Duration::from_secs(300);
 const OLLAMA_PULL_TIMEOUT: Duration = Duration::from_secs(2 * 60 * 60);
 const MAX_PROMPT_LENGTH: usize = 8_000;
 const MAX_REPLY_BYTES: usize = 64 * 1024;
+const MAX_OLLAMA_STREAM_BYTES: usize = 4 * 1024 * 1024;
 const MAX_OLLAMA_HEADERS: usize = 8 * 1024;
 const OLLAMA_HOST: &str = "127.0.0.1";
 const OLLAMA_PORT: u16 = 11_434;
@@ -44,6 +45,13 @@ const OLLAMA_NO_TEXT_ERROR: &str = "The selected local model returned no answer 
 const OLLAMA_STATUS_TIMEOUT: Duration = Duration::from_millis(500);
 const OLLAMA_CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 const CANCELLATION_POLL: Duration = Duration::from_millis(100);
+// shortcut: admission is a machine-capability check plus a critical-pressure floor, not a live
+// free-RAM gate. A hard live gate blocks models that run with compression/swap on 8–16 GiB Macs.
+// Revisit after the 8/16 GiB certification.
+const MEMORY_RESERVE_FLOOR: u64 = 2 * 1024 * 1024 * 1024;
+const MEMORY_LOAD_OVERHEAD: u64 = 1024 * 1024 * 1024;
+const CRITICAL_AVAILABLE_MEMORY: u64 = 512 * 1024 * 1024;
+const UNKNOWN_MODEL_MEMORY_ESTIMATE: u64 = 4 * 1024 * 1024 * 1024;
 const STOP_GRACE: Duration = Duration::from_millis(2_500);
 const STOP_KILL_WAIT: Duration = Duration::from_secs(2);
 
@@ -156,7 +164,7 @@ impl ModelRuntime {
         prompt: &str,
         cancelled: Option<&AtomicBool>,
     ) -> Result<LocalInferenceResult, &'static str> {
-        self.infer_cancellable_with_format(app, prompt, cancelled, false)
+        self.infer_cancellable_with_format(app, prompt, cancelled, false, None)
     }
 
     pub fn infer_task_cancellable<R: Runtime>(
@@ -165,7 +173,19 @@ impl ModelRuntime {
         prompt: &str,
         cancelled: Option<&AtomicBool>,
     ) -> Result<LocalInferenceResult, &'static str> {
-        self.infer_cancellable_with_format(app, prompt, cancelled, true)
+        self.infer_cancellable_with_format(app, prompt, cancelled, true, None)
+    }
+
+    /// Streams Ollama tokens as they are generated. Only the Ollama path streams; the pinned
+    /// developer llama.cpp runtime stays behind the non-streaming fallback.
+    pub fn infer_cancellable_streaming<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        prompt: &str,
+        cancelled: &AtomicBool,
+        on_token: &mut dyn FnMut(&str),
+    ) -> Result<LocalInferenceResult, &'static str> {
+        self.infer_cancellable_with_format(app, prompt, Some(cancelled), false, Some(on_token))
     }
 
     fn infer_cancellable_with_format<R: Runtime>(
@@ -174,6 +194,7 @@ impl ModelRuntime {
         prompt: &str,
         cancelled: Option<&AtomicBool>,
         structured_output: bool,
+        on_token: Option<&mut dyn FnMut(&str)>,
     ) -> Result<LocalInferenceResult, &'static str> {
         let body = if structured_output {
             completion_body_json(prompt)?
@@ -196,6 +217,7 @@ impl ModelRuntime {
             structured_output,
             keep_alive,
             preferred_model,
+            on_token,
         )?;
         check_cancelled(cancelled)?;
         if let Some(result) = ollama {
@@ -252,8 +274,10 @@ impl ModelRuntime {
 
     fn start<R: Runtime>(&self, app: &AppHandle<R>) -> Result<PathBuf, &'static str> {
         if let Some(socket) = self.live_server_socket()? {
+            check_system_memory(MODEL_SIZE, true)?;
             return Ok(socket);
         }
+        check_system_memory(MODEL_SIZE, false)?;
         self.start_assets(resolve_assets(app)?)
     }
 
@@ -716,14 +740,14 @@ enum OllamaRequestError {
     Rejected,
 }
 
-fn ollama_request(
+fn open_ollama_request(
     method: &str,
     path: &str,
     body: Option<&str>,
     connect_timeout: Duration,
-    response_timeout: Duration,
     cancelled: Option<&AtomicBool>,
-) -> Result<serde_json::Value, OllamaRequestError> {
+    accept: &str,
+) -> Result<TcpStream, OllamaRequestError> {
     let address = SocketAddr::from(([127, 0, 0, 1], OLLAMA_PORT));
     let mut stream = TcpStream::connect_timeout(&address, connect_timeout)
         .map_err(|_| OllamaRequestError::Unavailable)?;
@@ -736,7 +760,7 @@ fn ollama_request(
     let body = body.unwrap_or_default();
     let request = if method == "POST" {
         format!(
-            "POST {path} HTTP/1.0\r\nHost: {OLLAMA_HOST}:{OLLAMA_PORT}\r\nAccept: application/json\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            "POST {path} HTTP/1.0\r\nHost: {OLLAMA_HOST}:{OLLAMA_PORT}\r\nAccept: {accept}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         )
     } else {
@@ -748,37 +772,30 @@ fn ollama_request(
         .write_all(request.as_bytes())
         .map_err(|_| OllamaRequestError::Unavailable)?;
 
+    Ok(stream)
+}
+
+fn ollama_request(
+    method: &str,
+    path: &str,
+    body: Option<&str>,
+    connect_timeout: Duration,
+    response_timeout: Duration,
+    cancelled: Option<&AtomicBool>,
+) -> Result<serde_json::Value, OllamaRequestError> {
+    let mut stream = open_ollama_request(
+        method,
+        path,
+        body,
+        connect_timeout,
+        cancelled,
+        "application/json",
+    )?;
     let deadline = Instant::now() + response_timeout;
     let mut response = Vec::new();
     let mut buffer = [0u8; 4096];
     loop {
-        if is_cancelled(cancelled) {
-            return Err(OllamaRequestError::Cancelled);
-        }
-        let remaining = deadline
-            .checked_duration_since(Instant::now())
-            .ok_or(OllamaRequestError::TimedOut)?;
-        stream
-            .set_read_timeout(Some(remaining.min(CANCELLATION_POLL)))
-            .map_err(|_| OllamaRequestError::Unavailable)?;
-        let read = match stream.read(&mut buffer) {
-            Ok(read) => read,
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
-                ) =>
-            {
-                if is_cancelled(cancelled) {
-                    return Err(OllamaRequestError::Cancelled);
-                }
-                if Instant::now() >= deadline {
-                    return Err(OllamaRequestError::TimedOut);
-                }
-                continue;
-            }
-            Err(_) => return Err(OllamaRequestError::Unavailable),
-        };
+        let read = read_ollama(&mut stream, &mut buffer, deadline, cancelled)?;
         if read == 0 {
             break;
         }
@@ -790,14 +807,132 @@ fn ollama_request(
     parse_ollama_response(&response)
 }
 
+fn read_ollama(
+    stream: &mut TcpStream,
+    buffer: &mut [u8],
+    deadline: Instant,
+    cancelled: Option<&AtomicBool>,
+) -> Result<usize, OllamaRequestError> {
+    loop {
+        if is_cancelled(cancelled) {
+            return Err(OllamaRequestError::Cancelled);
+        }
+        let remaining = deadline
+            .checked_duration_since(Instant::now())
+            .ok_or(OllamaRequestError::TimedOut)?;
+        stream
+            .set_read_timeout(Some(remaining.min(CANCELLATION_POLL)))
+            .map_err(|_| OllamaRequestError::Unavailable)?;
+        match stream.read(buffer) {
+            Ok(read) => return Ok(read),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+                ) =>
+            {
+                continue;
+            }
+            Err(_) => return Err(OllamaRequestError::Unavailable),
+        };
+    }
+}
+
 fn parse_ollama_response(response: &[u8]) -> Result<serde_json::Value, OllamaRequestError> {
     let split = response
         .windows(4)
         .position(|window| window == b"\r\n\r\n")
         .filter(|split| *split <= MAX_OLLAMA_HEADERS)
         .ok_or(OllamaRequestError::InvalidResponse)?;
-    let header =
-        std::str::from_utf8(&response[..split]).map_err(|_| OllamaRequestError::InvalidResponse)?;
+    let content_length = ollama_content_length(&response[..split])?;
+    let body = &response[split + 4..];
+    if body.len() > MAX_REPLY_BYTES || content_length.is_some_and(|length| length != body.len()) {
+        return Err(OllamaRequestError::InvalidResponse);
+    }
+    serde_json::from_slice(body).map_err(|_| OllamaRequestError::InvalidResponse)
+}
+
+struct OllamaStreamDecoder {
+    line: Vec<u8>,
+    content: String,
+    done: bool,
+}
+
+impl OllamaStreamDecoder {
+    fn new() -> Self {
+        Self {
+            line: Vec::new(),
+            content: String::new(),
+            done: false,
+        }
+    }
+
+    fn push(
+        &mut self,
+        bytes: &[u8],
+        on_token: &mut dyn FnMut(&str),
+    ) -> Result<(), OllamaRequestError> {
+        for &byte in bytes {
+            if byte == b'\n' {
+                self.process_line(on_token)?;
+                if self.done {
+                    break;
+                }
+            } else {
+                self.line.push(byte);
+                if self.line.len() > MAX_REPLY_BYTES {
+                    return Err(OllamaRequestError::ResponseTooLarge);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn finish(&mut self, on_token: &mut dyn FnMut(&str)) -> Result<(), OllamaRequestError> {
+        if !self.done && !self.line.is_empty() {
+            self.process_line(on_token)?;
+        }
+        if self.done {
+            Ok(())
+        } else {
+            Err(OllamaRequestError::InvalidResponse)
+        }
+    }
+
+    fn process_line(&mut self, on_token: &mut dyn FnMut(&str)) -> Result<(), OllamaRequestError> {
+        let line = std::mem::take(&mut self.line);
+        let text = std::str::from_utf8(line.trim_ascii())
+            .map_err(|_| OllamaRequestError::InvalidResponse)?;
+        if text.is_empty() {
+            return Ok(());
+        }
+        let value: serde_json::Value =
+            serde_json::from_str(text).map_err(|_| OllamaRequestError::InvalidResponse)?;
+        if value
+            .get("error")
+            .and_then(serde_json::Value::as_str)
+            .is_some()
+        {
+            return Err(OllamaRequestError::Rejected);
+        }
+        if let Some(chunk) = value.get("response").and_then(serde_json::Value::as_str) {
+            if !chunk.is_empty() {
+                if self.content.len() + chunk.len() > MAX_REPLY_BYTES {
+                    return Err(OllamaRequestError::ResponseTooLarge);
+                }
+                self.content.push_str(chunk);
+                on_token(chunk);
+            }
+        }
+        if value.get("done") == Some(&serde_json::Value::Bool(true)) {
+            self.done = true;
+        }
+        Ok(())
+    }
+}
+
+fn ollama_content_length(header: &[u8]) -> Result<Option<usize>, OllamaRequestError> {
+    let header = std::str::from_utf8(header).map_err(|_| OllamaRequestError::InvalidResponse)?;
     let mut lines = header.split("\r\n");
     let mut status_line = lines.next().unwrap_or_default().split_ascii_whitespace();
     if !matches!(status_line.next(), Some("HTTP/1.0" | "HTTP/1.1")) {
@@ -828,14 +963,75 @@ fn parse_ollama_response(response: &[u8]) -> Result<serde_json::Value, OllamaReq
             );
         }
     }
-    let body = &response[split + 4..];
-    if body.len() > MAX_REPLY_BYTES || content_length.is_some_and(|length| length != body.len()) {
-        return Err(OllamaRequestError::InvalidResponse);
-    }
     if !(200..300).contains(&status) {
         return Err(OllamaRequestError::Rejected);
     }
-    serde_json::from_slice(body).map_err(|_| OllamaRequestError::InvalidResponse)
+    Ok(content_length)
+}
+
+fn ollama_stream_request(
+    body: &str,
+    cancelled: Option<&AtomicBool>,
+    on_token: &mut dyn FnMut(&str),
+) -> Result<String, OllamaRequestError> {
+    let stream = open_ollama_request(
+        "POST",
+        "/api/generate",
+        Some(body),
+        OLLAMA_CONNECT_TIMEOUT,
+        cancelled,
+        "application/x-ndjson",
+    )?;
+    read_ollama_stream(stream, cancelled, on_token)
+}
+
+fn read_ollama_stream(
+    mut stream: TcpStream,
+    cancelled: Option<&AtomicBool>,
+    on_token: &mut dyn FnMut(&str),
+) -> Result<String, OllamaRequestError> {
+    let deadline = Instant::now() + OLLAMA_INFERENCE_TIMEOUT;
+    let mut buffer = [0u8; 4096];
+    let mut head = Vec::new();
+    let split = loop {
+        let read = read_ollama(&mut stream, &mut buffer, deadline, cancelled)?;
+        if read == 0 {
+            return Err(OllamaRequestError::InvalidResponse);
+        }
+        head.extend_from_slice(&buffer[..read]);
+        if let Some(split) = head.windows(4).position(|window| window == b"\r\n\r\n") {
+            if split > MAX_OLLAMA_HEADERS {
+                return Err(OllamaRequestError::InvalidResponse);
+            }
+            break split;
+        }
+        if head.len() > MAX_OLLAMA_HEADERS + 3 {
+            return Err(OllamaRequestError::InvalidResponse);
+        }
+    };
+    let length = ollama_content_length(&head[..split])?;
+    if length.is_some_and(|n| n > MAX_OLLAMA_STREAM_BYTES) {
+        return Err(OllamaRequestError::ResponseTooLarge);
+    }
+    let mut decoder = OllamaStreamDecoder::new();
+    let mut received = head.len() - split - 4;
+    decoder.push(&head[split + 4..], on_token)?;
+    while !decoder.done && length.is_none_or(|length| received < length) {
+        let read = read_ollama(&mut stream, &mut buffer, deadline, cancelled)?;
+        if read == 0 {
+            break;
+        }
+        received += read;
+        if received > MAX_OLLAMA_STREAM_BYTES {
+            return Err(OllamaRequestError::ResponseTooLarge);
+        }
+        decoder.push(&buffer[..read], on_token)?;
+    }
+    if length.is_some_and(|length| received != length) {
+        return Err(OllamaRequestError::InvalidResponse);
+    }
+    decoder.finish(on_token)?;
+    Ok(decoder.content)
 }
 
 fn valid_model_name(name: &str) -> bool {
@@ -909,7 +1105,9 @@ fn selected_ollama_model(
     Ok(installed.into_iter().next())
 }
 
-fn ollama_catalog_model(preferred_model: Option<&str>) -> Result<Option<String>, &'static str> {
+fn ollama_catalog_model(
+    preferred_model: Option<&str>,
+) -> Result<Option<(String, u64)>, &'static str> {
     let catalog = match ollama_request(
         "GET",
         "/api/tags",
@@ -927,7 +1125,12 @@ fn ollama_catalog_model(preferred_model: Option<&str>) -> Result<Option<String>,
     let requested = preferred_model
         .map(str::to_owned)
         .or_else(|| std::env::var(OLLAMA_MODEL_ENV).ok());
-    selected_ollama_model(&catalog, requested.as_deref())
+    Ok(
+        selected_ollama_model(&catalog, requested.as_deref())?.map(|model| {
+            let bytes = model_memory_bytes(&catalog, &model);
+            (model, bytes)
+        }),
+    )
 }
 
 pub(crate) fn local_ollama_models() -> Result<Option<Vec<String>>, &'static str> {
@@ -976,7 +1179,7 @@ pub(crate) fn pull_ollama_model(model: &str, cancelled: &AtomicBool) -> Result<(
 }
 
 fn ollama_runtime_ready(preferred_model: Option<&str>) -> bool {
-    let Ok(Some(selected)) = ollama_catalog_model(preferred_model) else {
+    let Ok(Some((selected, _))) = ollama_catalog_model(preferred_model) else {
         return false;
     };
     let Ok(status) = ollama_request(
@@ -1054,26 +1257,8 @@ fn ollama_generation_request(
     request
 }
 
-fn infer_ollama(
-    prompt: &str,
-    cancelled: Option<&AtomicBool>,
-    structured_output: bool,
-    keep_alive: &str,
-    preferred_model: Option<&str>,
-) -> Result<Option<LocalInferenceResult>, &'static str> {
-    let Some(model) = ollama_catalog_model(preferred_model)? else {
-        return Ok(None);
-    };
-    let body = ollama_generation_request(&model, prompt, structured_output, keep_alive).to_string();
-    let response = ollama_request(
-        "POST",
-        "/api/generate",
-        Some(&body),
-        OLLAMA_CONNECT_TIMEOUT,
-        OLLAMA_INFERENCE_TIMEOUT,
-        cancelled,
-    )
-    .map_err(|error| match error {
+fn ollama_error_message(error: OllamaRequestError) -> &'static str {
+    match error {
         OllamaRequestError::Cancelled => "local inference cancelled",
         OllamaRequestError::TimedOut => {
             "Ollama local inference timed out. Check its status and retry."
@@ -1087,13 +1272,108 @@ fn infer_ollama(
         OllamaRequestError::InvalidResponse | OllamaRequestError::Rejected => {
             "Ollama rejected or returned an invalid local inference response."
         }
-    })?;
-    if response.get("done") == Some(&serde_json::Value::Bool(false)) {
-        return Err("Ollama did not finish the local inference response.");
     }
-    let content = ollama_response_text(&response)?;
+}
+
+fn required_physical_memory(model_bytes: u64, physical_bytes: u64) -> u64 {
+    (physical_bytes / 4)
+        .max(MEMORY_RESERVE_FLOOR)
+        .saturating_add(model_bytes)
+        .saturating_add(MEMORY_LOAD_OVERHEAD)
+}
+
+fn model_memory_bytes(catalog: &serde_json::Value, model: &str) -> u64 {
+    catalog["models"]
+        .as_array()
+        .and_then(|models| {
+            models.iter().find(|entry| {
+                entry
+                    .get("name")
+                    .or_else(|| entry.get("model"))
+                    .and_then(serde_json::Value::as_str)
+                    == Some(model)
+            })
+        })
+        .and_then(|entry| entry["size"].as_u64())
+        .filter(|size| *size > 0)
+        .or_else(|| crate::model_setup::model_memory_estimate(model))
+        .unwrap_or(UNKNOWN_MODEL_MEMORY_ESTIMATE)
+}
+
+fn check_system_memory(model_bytes: u64, loaded: bool) -> Result<(), &'static str> {
+    let mut system = sysinfo::System::new();
+    system.refresh_memory();
+    admit_model(
+        model_bytes,
+        loaded,
+        system.total_memory(),
+        system.available_memory(),
+    )
+}
+
+fn admit_model(
+    model_bytes: u64,
+    loaded: bool,
+    physical: u64,
+    available: u64,
+) -> Result<(), &'static str> {
+    if !loaded && physical < required_physical_memory(model_bytes, physical) {
+        return Err("This local model is too large for this machine's memory. Choose a smaller installed model.");
+    }
+    if available < CRITICAL_AVAILABLE_MEMORY {
+        return Err("System memory is critically low. Close other apps and retry.");
+    }
+    Ok(())
+}
+
+fn infer_ollama(
+    prompt: &str,
+    cancelled: Option<&AtomicBool>,
+    structured_output: bool,
+    keep_alive: &str,
+    preferred_model: Option<&str>,
+    on_token: Option<&mut dyn FnMut(&str)>,
+) -> Result<Option<LocalInferenceResult>, &'static str> {
+    let Some((model, bytes)) = ollama_catalog_model(preferred_model)? else {
+        return Ok(None);
+    };
+    let loaded = ollama_request(
+        "GET",
+        "/api/ps",
+        None,
+        OLLAMA_STATUS_TIMEOUT,
+        OLLAMA_STATUS_TIMEOUT,
+        cancelled,
+    )
+    .is_ok_and(|status| ollama_model_is_loaded(&status, &model));
+    check_cancelled(cancelled)?;
+    check_system_memory(bytes, loaded)?;
+    let mut request = ollama_generation_request(&model, prompt, structured_output, keep_alive);
+    let content = if let Some(on_token) = on_token {
+        request["stream"] = true.into();
+        let content = ollama_stream_request(&request.to_string(), cancelled, on_token)
+            .map_err(ollama_error_message)?;
+        if content.trim().is_empty() {
+            return Err(OLLAMA_NO_TEXT_ERROR);
+        }
+        content
+    } else {
+        let response = ollama_request(
+            "POST",
+            "/api/generate",
+            Some(&request.to_string()),
+            OLLAMA_CONNECT_TIMEOUT,
+            OLLAMA_INFERENCE_TIMEOUT,
+            cancelled,
+        )
+        .map_err(ollama_error_message)?;
+        if response.get("done") == Some(&serde_json::Value::Bool(false)) {
+            return Err("Ollama did not finish the local inference response.");
+        }
+        ollama_response_text(&response)?.to_owned()
+    };
     Ok(Some(LocalInferenceResult {
-        content: content.to_owned(),
+        content,
         provider: "Ollama (local)",
         model,
     }))
@@ -1763,5 +2043,115 @@ mod tests {
     #[cfg(unix)]
     unsafe extern "C" {
         fn kill(pid: i32, signal: i32) -> i32;
+    }
+
+    #[test]
+    fn stream_decoder_emits_tokens_split_across_reads() {
+        let mut decoder = OllamaStreamDecoder::new();
+        let mut tokens = Vec::new();
+        let mut on_token = |text: &str| tokens.push(text.to_owned());
+        decoder.push(b"{\"response\":\"hel", &mut on_token).unwrap();
+        assert!(decoder.content.is_empty());
+        decoder
+            .push(
+                b"lo\",\"done\":false}\n{\"response\":\" world\",\"done\":false}\n",
+                &mut on_token,
+            )
+            .unwrap();
+        assert!(!decoder.done);
+        decoder
+            .push(b"{\"response\":\"\",\"done\":true}\n", &mut on_token)
+            .unwrap();
+        assert!(decoder.done);
+        decoder.finish(&mut on_token).unwrap();
+        assert_eq!(decoder.content, "hello world");
+        assert_eq!(tokens, ["hello", " world"]);
+    }
+
+    #[test]
+    fn stream_decoder_rejects_errors_and_missing_done() {
+        let mut decoder = OllamaStreamDecoder::new();
+        let mut on_token = |_: &str| {};
+        assert_eq!(
+            decoder.push(b"{\"error\":\"model not found\"}\n", &mut on_token),
+            Err(OllamaRequestError::Rejected)
+        );
+
+        let mut truncated = OllamaStreamDecoder::new();
+        truncated
+            .push(
+                b"{\"response\":\"partial\",\"done\":false}\n",
+                &mut on_token,
+            )
+            .unwrap();
+        assert_eq!(
+            truncated.finish(&mut on_token),
+            Err(OllamaRequestError::InvalidResponse)
+        );
+    }
+
+    #[test]
+    fn streamed_token_arrives_while_socket_open_and_stop_aborts_silent_model() {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (mut server, _) = listener.accept().unwrap();
+        server
+            .write_all(b"HTTP/1.0 200 OK\r\n\r\n{\"response\":\"first\",\"done\":false}\n")
+            .unwrap();
+        let (token_tx, token_rx) = std::sync::mpsc::channel();
+        let (result_tx, result_rx) = std::sync::mpsc::channel();
+        let cancelled = std::sync::Arc::new(AtomicBool::new(false));
+        let signal = cancelled.clone();
+        thread::spawn(move || {
+            let result = read_ollama_stream(stream, Some(&signal), &mut |token| {
+                token_tx.send(token.to_owned()).unwrap();
+            });
+            result_tx.send(result).unwrap();
+        });
+        assert_eq!(
+            token_rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+            "first"
+        );
+        cancelled.store(true, Ordering::Release);
+        assert_eq!(
+            result_rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+            Err(OllamaRequestError::Cancelled)
+        );
+        let mut byte = [0];
+        assert_eq!(server.read(&mut byte).unwrap(), 0);
+    }
+
+    #[test]
+    fn stream_head_requires_close_delimited_success() {
+        assert!(
+            ollama_content_length(b"HTTP/1.0 200 OK\r\nContent-Type: application/x-ndjson").is_ok()
+        );
+        assert_eq!(
+            ollama_content_length(b"HTTP/1.0 200 OK\r\nTransfer-Encoding: chunked"),
+            Err(OllamaRequestError::InvalidResponse)
+        );
+        assert_eq!(
+            ollama_content_length(b"HTTP/1.0 500 Internal Server Error"),
+            Err(OllamaRequestError::Rejected)
+        );
+    }
+
+    #[test]
+    fn memory_admission_keeps_a_reserve_and_rejects_oversized_models() {
+        const GIB: u64 = 1024 * 1024 * 1024;
+        assert_eq!(required_physical_memory(4 * GIB, 16 * GIB), 9 * GIB);
+        assert!(required_physical_memory(500 * 1024 * 1024, 8 * GIB) < 8 * GIB);
+        assert!(required_physical_memory(8 * GIB, 8 * GIB) > 8 * GIB);
+        assert!(admit_model(8 * GIB, false, 8 * GIB, GIB).is_err());
+        assert!(admit_model(8 * GIB, true, 8 * GIB, GIB).is_ok());
+        assert!(admit_model(GIB, true, 8 * GIB, CRITICAL_AVAILABLE_MEMORY - 1).is_err());
+        assert!(admit_model(GIB, false, 8 * GIB, CRITICAL_AVAILABLE_MEMORY).is_ok());
+        let catalog = serde_json::json!({"models": [{"name":"custom", "size": 42}]});
+        assert_eq!(model_memory_bytes(&catalog, "custom"), 42);
+        assert_eq!(model_memory_bytes(&catalog, "qwen3:0.6b"), 523_000_000);
+        assert_eq!(
+            model_memory_bytes(&catalog, "unknown"),
+            UNKNOWN_MODEL_MEMORY_ESTIMATE
+        );
     }
 }

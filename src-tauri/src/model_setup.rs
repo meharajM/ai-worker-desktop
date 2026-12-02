@@ -68,6 +68,14 @@ const MODEL_PROFILES: &[RecommendedModel] = &[
     },
 ];
 
+/// Conservative on-disk size of a catalog model, used as a RAM estimate before a cold load.
+pub(crate) fn model_memory_estimate(ollama_name: &str) -> Option<u64> {
+    MODEL_PROFILES
+        .iter()
+        .find(|profile| profile.ollama_name == ollama_name)
+        .map(|profile| profile.estimated_size)
+}
+
 #[derive(Default)]
 pub struct ModelSetup {
     active: Arc<Mutex<Option<(String, Arc<AtomicBool>)>>>,

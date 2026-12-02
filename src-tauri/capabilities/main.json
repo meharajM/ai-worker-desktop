@@ -13,6 +13,8 @@
     "allow-bridge-get-preferences",
     "allow-bridge-update-preferences",
     "allow-chat-local",
+    "allow-chat-local-stream",
+    "allow-chat-local-cancel",
     "allow-model-catalog",
     "allow-model-install",
     "allow-model-cancel-install",

@@ -109,6 +109,7 @@ fn main() {
         .manage(task_activity::ActivityWindowState::default())
         .manage(model_runtime::ModelRuntime::default())
         .manage(model_setup::ModelSetup::default())
+        .manage(chat::ChatState::default())
         .manage(preferences::PreferenceState::default())
         .setup(move |_app| {
             #[cfg(feature = "proof")]
@@ -160,6 +161,8 @@ fn main() {
             memory_migration::memory_preview_archive,
             memory_migration::memory_import_archive,
             chat::chat_local,
+            chat::chat_local_stream,
+            chat::chat_local_cancel,
             model_setup::model_catalog,
             model_setup::model_import,
             model_setup::model_install,
