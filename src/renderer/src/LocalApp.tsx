@@ -103,7 +103,7 @@ function legacyTurns(messages: LocalChatMessage[]): TerminalTurn[] {
 function messagesFromTurns(turns: TerminalTurn[]): LocalChatMessage[] {
   return turns.flatMap((turn) => [
     ...(turn.userText ? [{ id: `${turn.turnId}-user`, role: 'user' as const, content: turn.userText }] : []),
-    ...(turn.assistantText || turn.status === 'canceled' ? [{ id: `${turn.turnId}-assistant`, role: 'assistant' as const, content: turn.assistantText, status: turn.status }] : []),
+    ...(turn.assistantText || turn.status !== 'completed' ? [{ id: `${turn.turnId}-assistant`, role: 'assistant' as const, content: turn.assistantText, status: turn.status }] : []),
   ]).slice(-MAX_LOCAL_CHAT_MESSAGES)
 }
 
@@ -543,7 +543,7 @@ export function LocalApp() {
         setStopState('waiting')
         setPartialReply('')
       }
-      if (assistantMessage.content || turnStatus === 'canceled') {
+      if (assistantMessage.content || turnStatus !== 'completed') {
         setMessages((current) => [...current, assistantMessage].slice(-MAX_LOCAL_CHAT_MESSAGES))
       }
 

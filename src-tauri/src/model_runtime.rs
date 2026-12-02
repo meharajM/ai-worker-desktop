@@ -45,9 +45,6 @@ const OLLAMA_NO_TEXT_ERROR: &str = "The selected local model returned no answer 
 const OLLAMA_STATUS_TIMEOUT: Duration = Duration::from_millis(500);
 const OLLAMA_CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 const CANCELLATION_POLL: Duration = Duration::from_millis(100);
-// shortcut: admission is a machine-capability check plus a critical-pressure floor, not a live
-// free-RAM gate. A hard live gate blocks models that run with compression/swap on 8–16 GiB Macs.
-// Revisit after the 8/16 GiB certification.
 const MEMORY_RESERVE_FLOOR: u64 = 2 * 1024 * 1024 * 1024;
 const MEMORY_LOAD_OVERHEAD: u64 = 1024 * 1024 * 1024;
 const CRITICAL_AVAILABLE_MEMORY: u64 = 512 * 1024 * 1024;
@@ -1317,10 +1314,11 @@ fn admit_model(
     physical: u64,
     available: u64,
 ) -> Result<(), &'static str> {
-    if !loaded && physical < required_physical_memory(model_bytes, physical) {
+    let required = required_physical_memory(model_bytes, physical);
+    if !loaded && physical < required {
         return Err("This local model is too large for this machine's memory. Choose a smaller installed model.");
     }
-    if available < CRITICAL_AVAILABLE_MEMORY {
+    if available < CRITICAL_AVAILABLE_MEMORY || (!loaded && available < required) {
         return Err("System memory is critically low. Close other apps and retry.");
     }
     Ok(())
@@ -2145,7 +2143,10 @@ mod tests {
         assert!(admit_model(8 * GIB, false, 8 * GIB, GIB).is_err());
         assert!(admit_model(8 * GIB, true, 8 * GIB, GIB).is_ok());
         assert!(admit_model(GIB, true, 8 * GIB, CRITICAL_AVAILABLE_MEMORY - 1).is_err());
-        assert!(admit_model(GIB, false, 8 * GIB, CRITICAL_AVAILABLE_MEMORY).is_ok());
+        assert!(admit_model(GIB, true, 8 * GIB, CRITICAL_AVAILABLE_MEMORY).is_ok());
+        assert!(admit_model(GIB, false, 8 * GIB, CRITICAL_AVAILABLE_MEMORY).is_err());
+        assert!(admit_model(GIB, false, 8 * GIB, 4 * GIB - 1).is_err());
+        assert!(admit_model(GIB, false, 8 * GIB, 4 * GIB).is_ok());
         let catalog = serde_json::json!({"models": [{"name":"custom", "size": 42}]});
         assert_eq!(model_memory_bytes(&catalog, "custom"), 42);
         assert_eq!(model_memory_bytes(&catalog, "qwen3:0.6b"), 523_000_000);

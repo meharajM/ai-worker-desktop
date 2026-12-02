@@ -3,7 +3,7 @@ import test from 'node:test'
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
 
-test('local chat streams, stops, and restores partial and completed replies', async (t) => {
+test('local chat streams, stops, and restores completed, canceled, and failed replies', async (t) => {
   const server = await preview({ configFile: 'vite.tauri.config.ts', preview: { host: '127.0.0.1', port: 0 } })
   t.after(() => server.close())
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH })
@@ -66,10 +66,15 @@ test('local chat streams, stops, and restores partial and completed replies', as
   await page.getByText('Interrupted text', { exact: true }).waitFor()
   await page.evaluate(() => window.failReply())
   await send.waitFor()
+  await ask('Fifth prompt')
+  await page.evaluate(() => window.failReply())
+  await send.waitFor()
+  const interrupted = page.getByText('Reply interrupted.', { exact: true })
+  assert.equal(await interrupted.count(), 2)
   await page.reload()
   await page.getByText('Full reply', { exact: true }).waitFor()
   assert.equal(await page.getByText('Partial reply', { exact: true }).count(), 1)
   assert.equal(await page.getByText('Reply stopped.', { exact: true }).count(), 2)
-  assert.equal(await page.getByText('Reply interrupted.', { exact: true }).count(), 1)
+  assert.equal(await interrupted.count(), 2)
   assert.equal(await page.getByText('Interrupted text', { exact: true }).count(), 1)
 })
