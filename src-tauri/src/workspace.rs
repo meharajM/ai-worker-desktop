@@ -16,6 +16,8 @@ use sha2::{Digest, Sha256};
 const MAX_PATH_BYTES: usize = 512;
 const MAX_PATH_DEPTH: usize = 16;
 const MAX_FILE_BYTES: u64 = 16_000;
+const MAX_RANGE_FILE_BYTES: u64 = 256 * 1024;
+pub(crate) const MAX_RANGE_LINES: usize = 64;
 const MAX_LIST_ENTRIES: usize = 200;
 const MAX_SEARCH_ENTRIES: usize = 200;
 const MAX_SEARCH_RESULTS: usize = 50;
@@ -63,8 +65,10 @@ pub enum WorkspaceError {
     NotDirectory,
     NotRegularFile,
     TooLarge,
+    RangeFileTooLarge,
     BinaryFile,
     InvalidQuery,
+    InvalidRange,
     Changed,
     ProposalUsed,
     #[cfg(all(unix, not(any(target_os = "macos", target_os = "linux"))))]
@@ -82,8 +86,12 @@ impl std::fmt::Display for WorkspaceError {
             Self::NotDirectory => "Workspace path is not a directory.",
             Self::NotRegularFile => "Read requires a small regular text file.",
             Self::TooLarge => "Workspace file exceeds the 16 KB read limit.",
+            Self::RangeFileTooLarge => "Line ranges require a file of at most 256 KiB.",
             Self::BinaryFile => "Workspace file is binary or not valid UTF-8 text.",
             Self::InvalidQuery => "Search query must contain 1–256 UTF-8 bytes.",
+            Self::InvalidRange => {
+                "Read range must start at line 1 or later and request 1–64 lines."
+            }
             Self::Changed => "Workspace changed during the operation.",
             Self::ProposalUsed => "This staged write has already been committed or rejected.",
             #[cfg(all(unix, not(any(target_os = "macos", target_os = "linux"))))]
@@ -475,11 +483,40 @@ impl Workspace {
     }
 
     pub fn read(&self, relative: &str) -> Result<String> {
+        self.read_bounded(relative, MAX_FILE_BYTES)
+    }
+
+    pub fn read_range(
+        &self,
+        relative: &str,
+        start_line: usize,
+        max_lines: usize,
+    ) -> Result<String> {
+        if start_line == 0 || max_lines == 0 || max_lines > MAX_RANGE_LINES {
+            return Err(WorkspaceError::InvalidRange);
+        }
+        let contents = self
+            .read_bounded(relative, MAX_RANGE_FILE_BYTES)
+            .map_err(|error| match error {
+                WorkspaceError::TooLarge => WorkspaceError::RangeFileTooLarge,
+                other => other,
+            })?;
+        Ok(contents
+            .lines()
+            .skip(start_line - 1)
+            .take(max_lines)
+            .enumerate()
+            .map(|(offset, line)| format!("{}: {line}", start_line + offset))
+            .collect::<Vec<_>>()
+            .join("\n"))
+    }
+
+    fn read_bounded(&self, relative: &str, max_bytes: u64) -> Result<String> {
         let (path, before) = self.target(relative)?;
         if is_link(&before) || !before.is_file() || !has_single_link(&before) {
             return Err(WorkspaceError::NotRegularFile);
         }
-        if before.len() > MAX_FILE_BYTES {
+        if before.len() > max_bytes {
             return Err(WorkspaceError::TooLarge);
         }
         let file = no_follow_open(&path)?;
@@ -491,11 +528,11 @@ impl Workspace {
         {
             return Err(WorkspaceError::Changed);
         }
-        let mut bytes = Vec::with_capacity(opened.len().min(MAX_FILE_BYTES) as usize);
-        file.take(MAX_FILE_BYTES + 1)
+        let mut bytes = Vec::with_capacity(opened.len().min(max_bytes) as usize);
+        file.take(max_bytes + 1)
             .read_to_end(&mut bytes)
             .map_err(|_| WorkspaceError::Io)?;
-        if bytes.len() as u64 > MAX_FILE_BYTES {
+        if bytes.len() as u64 > max_bytes {
             return Err(WorkspaceError::TooLarge);
         }
         if bytes.contains(&0) {
@@ -921,6 +958,27 @@ mod tests {
             assert!(workspace.read(path).is_err(), "unexpectedly read {path}");
         }
         assert_eq!(workspace.read("large.txt"), Err(WorkspaceError::TooLarge));
+        fs::write(
+            temp.0.join("oversized.txt"),
+            vec![b'x'; MAX_RANGE_FILE_BYTES as usize + 1],
+        )
+        .unwrap();
+        assert_eq!(
+            workspace.read_range("oversized.txt", 1, 1),
+            Err(WorkspaceError::RangeFileTooLarge)
+        );
+        assert!(workspace
+            .read_range("large.txt", 1, 1)
+            .unwrap()
+            .starts_with("1: "));
+        assert_eq!(
+            workspace.read_range("large.txt", 0, 1),
+            Err(WorkspaceError::InvalidRange)
+        );
+        assert_eq!(
+            workspace.read_range("large.txt", 1, MAX_RANGE_LINES + 1),
+            Err(WorkspaceError::InvalidRange)
+        );
         assert_eq!(
             workspace.read("binary.dat"),
             Err(WorkspaceError::BinaryFile)
@@ -933,6 +991,7 @@ mod tests {
         {
             assert!(workspace.read("linked.txt").is_err());
             assert!(workspace.read("linked-dir/private.txt").is_err());
+            assert!(workspace.read_range("linked.txt", 1, 1).is_err());
         }
     }
 
