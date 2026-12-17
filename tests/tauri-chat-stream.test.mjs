@@ -11,6 +11,7 @@ test('local chat streams, stops, and restores completed, canceled, and failed re
   const page = await browser.newPage()
   await page.addInitScript(() => {
     window.isTauri = true
+    window.availableMemoryBytes = 8e9
     let active
     window.__TAURI_INTERNALS__ = {
       transformCallback: () => 1,
@@ -19,11 +20,17 @@ test('local chat streams, stops, and restores completed, canceled, and failed re
         switch (command) {
           case 'bridge_open_session': return { ...request, sessionId: 's-1' }
           case 'bridge_get_status': return { ...request, available: true, appVersion: '1' }
+          case 'bridge_get_preferences': return {
+            ...request,
+            preferences: { schemaVersion: 1, selectedProfileId: null, resourcePreset: 'lowImpact', idlePolicy: 'taskEnd', ollamaModel: 'test', allowOnlineResearch: false, theme: 'dark' },
+          }
+          case 'bridge_update_preferences': return { ...request, preferences: request.preferences }
           case 'model_catalog': return {
             ...request, certifiedProfiles: [], developerCandidate: null, recommendedModel: null,
+            modelOptions: [{ id: 'test', name: 'Test model', ollamaName: 'test', purpose: 'Test fixture', minimumMemoryBytes: 1, minimumAvailableMemoryBytes: 2e9, estimatedSizeBytes: 1, diskRequiredBytes: 2 }],
             ollamaAvailable: true, installedModels: ['test'], selectedModel: 'test', configuredModel: null,
             system: { architecture: 'arm64', operatingSystem: 'macos', logicalCpuCount: 4,
-              totalMemoryBytes: 16e9, availableMemoryBytes: 8e9, availableModelDiskBytes: null },
+              totalMemoryBytes: 16e9, availableMemoryBytes: window.availableMemoryBytes, availableModelDiskBytes: null },
           }
           case 'chat_local_stream':
             args.onEvent.onmessage({ type: 'ready' })
@@ -77,4 +84,15 @@ test('local chat streams, stops, and restores completed, canceled, and failed re
   assert.equal(await page.getByText('Reply stopped.', { exact: true }).count(), 2)
   assert.equal(await interrupted.count(), 2)
   assert.equal(await page.getByText('Interrupted text', { exact: true }).count(), 1)
+  await page.evaluate(() => { window.availableMemoryBytes = 400 * 1024 * 1024 })
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('heading', { name: 'Local AI model' }).waitFor()
+  await page.getByRole('status').filter({ hasText: 'This model needs more free memory.' }).waitFor()
+  await page.getByLabel('Model memory').waitFor()
+  assert.deepEqual(await page.locator('#resource-preset option').allTextContents(), [
+    'Use less memory (Low impact)',
+    'Keep model ready longer (Balanced)',
+  ])
+  await page.getByLabel('Allow web search for agent tasks').waitFor()
+  await page.getByText('What gets shared?').waitFor()
 })

@@ -113,6 +113,7 @@ async function main() {
           if (command === 'model_catalog') return {
             ...request,
             certifiedProfiles: [],
+            modelOptions: [{ id: 'test', name: 'Test model', ollamaName: 'test', purpose: 'Test fixture', minimumMemoryBytes: 1, minimumAvailableMemoryBytes: 1, estimatedSizeBytes: 1, diskRequiredBytes: 2 }],
             system: { operatingSystem: 'macos', architecture: 'arm64', logicalCpuCount: 8, totalMemoryBytes: 16 * 1024 ** 3, availableMemoryBytes: 8 * 1024 ** 3, availableModelDiskBytes: null },
             ollamaAvailable: false, installedModels: [], configuredModel: null, selectedModel: null, recommendedModel: null, developerCandidate: null,
           }
@@ -148,7 +149,7 @@ async function main() {
     const pageErrors = []
     page.on('pageerror', (error) => pageErrors.push(error.message))
     await page.goto(`http://127.0.0.1:${address.port}/`, { waitUntil: 'networkidle' })
-    await page.getByRole('button', { name: 'settings', exact: true }).click()
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
 
     const fileInput = page.locator('#memory-archive-file')
     const archive = createArchive()

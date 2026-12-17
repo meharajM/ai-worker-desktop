@@ -168,7 +168,7 @@ export function TaskActivityWindow() {
       <header className="shrink-0 border-b border-[var(--color-border)] px-5 pb-4 pt-5">
         <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--color-primary)]">AI-Worker</p>
         <h1 className="mt-1 text-lg font-semibold tracking-tight">Task activity</h1>
-        <p className="mt-1 text-xs text-[var(--color-text-secondary)]">See what connected agents ask AI-Worker to do.</p>
+        <p className="mt-1 text-xs text-[var(--color-text-secondary)]">Progress, questions, results, and file reviews from connected agents.</p>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5">
         {unavailable && <p className="py-4 text-sm" role="status">Activity unavailable. Retrying…</p>}
@@ -184,7 +184,7 @@ export function TaskActivityWindow() {
           <section aria-label="Agent connections" className="flex items-baseline justify-between gap-3 border-b border-[var(--color-border)] py-3">
             <div>
               <h2 className="text-xs font-semibold">Agent connections</h2>
-              <p className="mt-1 text-xs text-[var(--color-text-secondary)]">Ready to receive delegated tasks</p>
+              <p className="mt-1 text-xs text-[var(--color-text-secondary)]">Connected agents are available; task processing depends on local model readiness.</p>
             </div>
             <p className="shrink-0 text-xs font-medium text-[var(--color-text-secondary)]">{snapshot.hostSessions.length} connected</p>
           </section>
@@ -220,7 +220,7 @@ export function TaskActivityWindow() {
             {snapshot.hostSessions.length > 0 ? (
               <>
                 <p className="mt-2 max-w-prose text-xs leading-5 text-[var(--color-text-secondary)]">
-                  {snapshot.hostSessions.length} connected {snapshot.hostSessions.length === 1 ? 'agent is' : 'agents are'} ready. Ask one to hand off a task; its progress and result will appear here.
+                  From Codex or another connected agent, ask AI-Worker to take a project task. Progress, questions, results, and file reviews will appear here.
                 </p>
                 <p className="mt-2 max-w-prose text-xs leading-5 text-[var(--color-text-muted)]">
                   AI-Worker uses your on-device model and asks you before applying proposed file changes.
@@ -228,7 +228,7 @@ export function TaskActivityWindow() {
               </>
             ) : (
               <p className="mt-2 max-w-prose text-xs leading-5 text-[var(--color-text-secondary)]">
-                Connect an MCP-compatible agent, then ask it to hand off work to AI-Worker. Progress, questions, and results will appear here.
+                In AI Agents, connect an installed agent, then ask it to hand off a project task here.
               </p>
             )}
           </section>

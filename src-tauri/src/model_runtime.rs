@@ -1318,8 +1318,13 @@ fn admit_model(
     if !loaded && physical < required {
         return Err("This local model is too large for this machine's memory. Choose a smaller installed model.");
     }
-    if available < CRITICAL_AVAILABLE_MEMORY || (!loaded && available < required) {
+    if available < CRITICAL_AVAILABLE_MEMORY {
         return Err("System memory is critically low. Close other apps and retry.");
+    }
+    if !loaded && available < required {
+        return Err(
+            "Not enough available memory to load the selected model safely. Free memory or choose a smaller installed model.",
+        );
     }
     Ok(())
 }
@@ -2146,6 +2151,14 @@ mod tests {
         assert!(admit_model(GIB, true, 8 * GIB, CRITICAL_AVAILABLE_MEMORY).is_ok());
         assert!(admit_model(GIB, false, 8 * GIB, CRITICAL_AVAILABLE_MEMORY).is_err());
         assert!(admit_model(GIB, false, 8 * GIB, 4 * GIB - 1).is_err());
+        assert_eq!(
+            admit_model(GIB, false, 8 * GIB, 4 * GIB - 1),
+            Err("Not enough available memory to load the selected model safely. Free memory or choose a smaller installed model.")
+        );
+        assert_eq!(
+            admit_model(GIB, true, 8 * GIB, CRITICAL_AVAILABLE_MEMORY - 1),
+            Err("System memory is critically low. Close other apps and retry.")
+        );
         assert!(admit_model(GIB, false, 8 * GIB, 4 * GIB).is_ok());
         let catalog = serde_json::json!({"models": [{"name":"custom", "size": 42}]});
         assert_eq!(model_memory_bytes(&catalog, "custom"), 42);

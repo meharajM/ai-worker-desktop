@@ -82,13 +82,14 @@ export function LegacyDataImportPanel({ history, disabled = false, onImported, o
 
   return (
     <section aria-labelledby="legacy-import-heading" className="mt-5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6">
-      <h3 id="legacy-import-heading" className="font-semibold">Bring chats from the full app</h3>
+      <h3 id="legacy-import-heading" className="font-semibold">Import chats from the older app</h3>
       <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
-        Choose an AI-Worker Electron export JSON file. It is read locally, validated before import, and never uploaded. Existing Tauri chats are preserved. Import includes chat text only; appearance and speech preferences in the archive are not applied here.
+        Choose a chat export file. AI-Worker checks it on this device and adds the chats here; existing chats stay unchanged.
       </p>
-      <p className="mt-2 text-xs text-[var(--color-text-secondary)]">
-        Excluded from this transfer: credentials, workspace grants and paths, tools and their results, attachments, MCP configuration, memory, browser profiles, linked accounts, and logs.
-      </p>
+      <details className="mt-2 text-xs text-[var(--color-text-secondary)]">
+        <summary className="cursor-pointer">What gets imported?</summary>
+        <span className="mt-1 block">Only chat text. Credentials, workspace paths, tools, attachments, memory, browser data, linked accounts, logs, and appearance or speech settings are not imported.</span>
+      </details>
 
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <label className="text-sm font-medium" htmlFor="legacy-export-file">Export file</label>

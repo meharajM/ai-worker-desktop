@@ -100,6 +100,16 @@ export type ModelCandidate = {
 
 export type ModelCatalog = {
   certifiedProfiles: string[]
+  modelOptions: Array<{
+    id: string
+    name: string
+    ollamaName: string
+    purpose: string
+    minimumMemoryBytes: number
+    minimumAvailableMemoryBytes: number
+    estimatedSizeBytes: number
+    diskRequiredBytes: number
+  }>
   system: {
     operatingSystem: string
     architecture: string
@@ -501,7 +511,19 @@ export function createDesktopBridgeClient(platform: { isTauri: () => boolean; in
         const profile = reply.system
         const recommendation = reply.recommendedModel
         const installedModels = reply.installedModels
+        const modelOptions = reply.modelOptions
         if (!Array.isArray(reply.certifiedProfiles) || reply.certifiedProfiles.length !== 0 ||
+          !Array.isArray(modelOptions) || modelOptions.length < 1 || modelOptions.length > 32 ||
+          !modelOptions.every(option => object(option) &&
+            Object.keys(option).sort().join(',') === 'diskRequiredBytes,estimatedSizeBytes,id,minimumAvailableMemoryBytes,minimumMemoryBytes,name,ollamaName,purpose' &&
+            typeof option.id === 'string' && /^[a-z0-9-]{1,32}$/.test(option.id) &&
+            typeof option.name === 'string' && option.name.length <= 80 &&
+            typeof option.ollamaName === 'string' && /^[A-Za-z0-9._:/-]{1,128}$/.test(option.ollamaName) &&
+            typeof option.purpose === 'string' && option.purpose.length <= 160 &&
+            Number.isSafeInteger(option.minimumMemoryBytes) && (option.minimumMemoryBytes as number) > 0 &&
+            Number.isSafeInteger(option.minimumAvailableMemoryBytes) && (option.minimumAvailableMemoryBytes as number) > 0 &&
+            Number.isSafeInteger(option.estimatedSizeBytes) && (option.estimatedSizeBytes as number) > 0 &&
+            Number.isSafeInteger(option.diskRequiredBytes) && (option.diskRequiredBytes as number) >= (option.estimatedSizeBytes as number)) ||
           !object(profile) || Object.keys(profile).sort().join(',') !== 'architecture,availableMemoryBytes,availableModelDiskBytes,logicalCpuCount,operatingSystem,totalMemoryBytes' ||
           typeof profile.operatingSystem !== 'string' || !/^[a-z0-9_-]{1,32}$/.test(profile.operatingSystem) ||
           typeof profile.architecture !== 'string' || !/^[a-z0-9_-]{1,32}$/.test(profile.architecture) ||

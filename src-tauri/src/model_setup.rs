@@ -31,16 +31,18 @@ const MODEL_PROFILES: &[RecommendedModel] = &[
         name: "Qwen3 0.6B",
         ollama_name: "qwen3:0.6b",
         minimum_memory: 4 * GIB,
-        minimum_available_memory: 2 * GIB,
+        minimum_available_memory: 4 * GIB,
         estimated_size: 523_000_000,
+        purpose: "Fast responses for simple tasks",
     },
     RecommendedModel {
         id: "qwen3-1.7b",
         name: "Qwen3 1.7B",
         ollama_name: "qwen3:1.7b",
         minimum_memory: 8 * GIB,
-        minimum_available_memory: 4 * GIB,
+        minimum_available_memory: 7 * GIB,
         estimated_size: 1_400_000_000,
+        purpose: "Everyday chat on smaller devices",
     },
     RecommendedModel {
         id: "qwen3-4b",
@@ -49,22 +51,52 @@ const MODEL_PROFILES: &[RecommendedModel] = &[
         minimum_memory: 16 * GIB,
         minimum_available_memory: 8 * GIB,
         estimated_size: 2_500_000_000,
+        purpose: "Balanced speed and answer quality",
     },
     RecommendedModel {
         id: "gemma4-e2b",
         name: "Gemma 4 E2B",
         ollama_name: "gemma4:e2b",
         minimum_memory: 8 * GIB,
-        minimum_available_memory: 6 * GIB,
+        minimum_available_memory: 8 * GIB,
         estimated_size: 4_600_000_000,
+        purpose: "Small multimodal model for lower-memory devices",
+    },
+    RecommendedModel {
+        id: "gemma4-e4b",
+        name: "Gemma 4 E4B",
+        ollama_name: "gemma4:e4b",
+        minimum_memory: 16 * GIB,
+        minimum_available_memory: 14 * GIB,
+        estimated_size: 9 * GIB,
+        purpose: "Current Gemma 4 default for chat, coding, and image input",
     },
     RecommendedModel {
         id: "qwen3-8b",
         name: "Qwen3 8B",
         ollama_name: "qwen3:8b",
         minimum_memory: 32 * GIB,
-        minimum_available_memory: 16 * GIB,
+        minimum_available_memory: 14 * GIB,
         estimated_size: 5_200_000_000,
+        purpose: "Higher quality for coding and longer tasks",
+    },
+    RecommendedModel {
+        id: "qwen38-27b",
+        name: "Qwen3.8 27B",
+        ollama_name: "qwen3.8:27b",
+        minimum_memory: 32 * GIB,
+        minimum_available_memory: 27 * GIB,
+        estimated_size: 18 * GIB,
+        purpose: "Advanced coding, reasoning, tools, and image input",
+    },
+    RecommendedModel {
+        id: "gemma4-31b",
+        name: "Gemma 4 31B",
+        ollama_name: "gemma4:31b",
+        minimum_memory: 32 * GIB,
+        minimum_available_memory: 29 * GIB,
+        estimated_size: 20 * GIB,
+        purpose: "Largest dense Gemma 4 for reasoning, coding, tools, and images",
     },
 ];
 
@@ -99,6 +131,7 @@ pub struct ModelCatalogReply {
     system: SystemProfile,
     ollama_available: bool,
     installed_models: Vec<String>,
+    model_options: Vec<ModelOption>,
     configured_model: Option<String>,
     selected_model: Option<String>,
     recommended_model: Option<ModelRecommendation>,
@@ -125,6 +158,20 @@ struct RecommendedModel {
     minimum_memory: u64,
     minimum_available_memory: u64,
     estimated_size: u64,
+    purpose: &'static str,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelOption {
+    id: &'static str,
+    name: &'static str,
+    ollama_name: &'static str,
+    purpose: &'static str,
+    minimum_memory_bytes: u64,
+    minimum_available_memory_bytes: u64,
+    estimated_size_bytes: u64,
+    disk_required_bytes: u64,
 }
 
 #[derive(serde::Serialize)]
@@ -315,6 +362,19 @@ pub async fn model_catalog(
         system,
         ollama_available: ollama_models.is_some(),
         installed_models,
+        model_options: MODEL_PROFILES
+            .iter()
+            .map(|candidate| ModelOption {
+                id: candidate.id,
+                name: candidate.name,
+                ollama_name: candidate.ollama_name,
+                purpose: candidate.purpose,
+                minimum_memory_bytes: candidate.minimum_memory,
+                minimum_available_memory_bytes: candidate.minimum_available_memory,
+                estimated_size_bytes: candidate.estimated_size,
+                disk_required_bytes: candidate.estimated_size.saturating_mul(2),
+            })
+            .collect(),
         configured_model,
         selected_model,
         recommended_model,
@@ -999,13 +1059,13 @@ mod tests {
     }
 
     #[test]
-    fn sixteen_gib_device_recommends_gemma4_e2b_when_six_gib_is_available() {
+    fn sixteen_gib_device_recommends_gemma4_e2b_when_eight_gib_is_available() {
         let system = SystemProfile {
             operating_system: "macos",
             architecture: "aarch64",
             logical_cpu_count: 8,
             total_memory_bytes: 16 * GIB,
-            available_memory_bytes: 6 * GIB,
+            available_memory_bytes: 8 * GIB,
             available_model_disk_bytes: Some(16 * GIB),
         };
         assert_eq!(

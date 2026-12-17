@@ -59,9 +59,9 @@ export function MemoryArchiveImportPanel() {
 
   return (
     <section aria-labelledby="memory-import-heading" className="mt-5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6">
-      <h3 id="memory-import-heading" className="font-semibold">Bring memory from the full app</h3>
+      <h3 id="memory-import-heading" className="font-semibold">Import memory from the older app</h3>
       <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
-        Choose the versioned memory archive downloaded from the Electron Memory Inspector. AI-Worker validates it before showing a preview, then imports it additively into local SQLite. No archive contents are uploaded. The source file is left unchanged and an additional local backup is retained before import.
+        Choose a memory archive from the older app. AI-Worker checks it locally, adds its memories here, keeps a backup, and leaves the original file unchanged.
       </p>
 
       <div className="mt-4 flex flex-wrap items-center gap-3">

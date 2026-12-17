@@ -28,6 +28,7 @@ const ACTIVE_CHAT_SESSION_KEY = 'ai-worker.local-chat.active-session.v1'
 const MAX_LOCAL_CHAT_MESSAGES = 100
 const HISTORY_PAGE_SIZE = 50
 const LEGACY_SESSION_ID = 'tauri-legacy-v1'
+const CRITICAL_AVAILABLE_MEMORY_BYTES = 512 * 1024 ** 2
 
 function isLocalChatMessage(message: unknown): message is LocalChatMessage {
   return message !== null && typeof message === 'object' && !Array.isArray(message) &&
@@ -641,6 +642,13 @@ export function LocalApp() {
     }
   }, [loadModelCatalog, loadPreferences, view])
 
+  const selectedModelOption = modelCatalog?.modelOptions.find((option) => option.ollamaName === modelCatalog.selectedModel)
+  const selectedModelNeedsMemory = modelCatalog?.selectedModel && (
+    selectedModelOption
+      ? modelCatalog.system.totalMemoryBytes < selectedModelOption.minimumMemoryBytes || modelCatalog.system.availableMemoryBytes < selectedModelOption.minimumAvailableMemoryBytes
+      : modelCatalog.system.availableMemoryBytes < CRITICAL_AVAILABLE_MEMORY_BYTES
+  )
+
   return (
     <main className="flex h-full min-h-0 bg-[var(--color-bg-dark)] text-[var(--color-text-primary)]">
       <nav aria-label="Main navigation" className="flex w-60 shrink-0 flex-col bg-[var(--color-card-dark)] px-3 py-4 max-[760px]:w-14 max-[760px]:items-center max-[760px]:px-2">
@@ -813,34 +821,39 @@ export function LocalApp() {
           <>
             <header className="border-b border-[var(--color-border)] px-6 py-4 max-[760px]:px-4 max-[760px]:py-3">
               <h2 className="text-lg font-medium">Settings</h2>
-              <p className="mt-1 text-sm text-[var(--color-text-secondary)]">Local app setup</p>
+              <p className="mt-1 text-sm text-[var(--color-text-secondary)]">Choose your model and app preferences.</p>
             </header>
             <div className="mx-auto min-h-0 w-full max-w-3xl flex-1 overflow-y-auto px-7 py-3 max-[760px]:px-4">
               <section aria-labelledby="model-heading" className="border-b border-[var(--color-border)] py-6">
-                <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--color-primary)]">Device and inference</p>
-                <h3 id="model-heading" className="mt-2 text-lg font-semibold tracking-tight">On-device model</h3>
-                <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
-                  Hardware checks stay local. A model downloads only after you choose Install; inference stays on this device.
-                </p>
+                <h3 id="model-heading" className="text-lg font-semibold tracking-tight">Local AI model</h3>
+                <p className="mt-2 text-sm text-[var(--color-text-secondary)]">Choose the model for chat and agent tasks. It runs on this device.</p>
                 {modelCatalog && (
                   <>
-                    <dl className="mt-5 grid gap-x-8 gap-y-4 text-xs min-[761px]:grid-cols-2">
-                      <div><dt className="text-[var(--color-text-muted)]">System</dt><dd className="mt-1">{modelCatalog.system.operatingSystem} · {modelCatalog.system.architecture}</dd></div>
-                      <div><dt className="text-[var(--color-text-muted)]">Processor</dt><dd className="mt-1">{modelCatalog.system.logicalCpuCount} logical cores</dd></div>
-                      <div><dt className="text-[var(--color-text-muted)]">Memory</dt><dd className="mt-1">{formatBytes(modelCatalog.system.totalMemoryBytes)} total · {formatBytes(modelCatalog.system.availableMemoryBytes)} available</dd></div>
-                      <div><dt className="text-[var(--color-text-muted)]">Model storage</dt><dd className="mt-1">{modelCatalog.system.availableModelDiskBytes === null ? 'Free space unavailable' : `${formatBytes(modelCatalog.system.availableModelDiskBytes)} free`}</dd></div>
-                    </dl>
+                    <details className="mt-4 text-xs text-[var(--color-text-secondary)]">
+                      <summary className="cursor-pointer">Device details</summary>
+                      <dl className="mt-3 grid gap-x-8 gap-y-3 min-[761px]:grid-cols-2">
+                        <div><dt className="text-[var(--color-text-muted)]">System</dt><dd className="mt-1">{modelCatalog.system.operatingSystem} · {modelCatalog.system.architecture}</dd></div>
+                        <div><dt className="text-[var(--color-text-muted)]">Processor</dt><dd className="mt-1">{modelCatalog.system.logicalCpuCount} logical cores</dd></div>
+                        <div><dt className="text-[var(--color-text-muted)]">Memory</dt><dd className="mt-1">{formatBytes(modelCatalog.system.totalMemoryBytes)} total · {formatBytes(modelCatalog.system.availableMemoryBytes)} available</dd></div>
+                        <div><dt className="text-[var(--color-text-muted)]">Model storage</dt><dd className="mt-1">{modelCatalog.system.availableModelDiskBytes === null ? 'Free space unavailable' : `${formatBytes(modelCatalog.system.availableModelDiskBytes)} free`}</dd></div>
+                      </dl>
+                    </details>
                     {!modelCatalog.ollamaAvailable && (
                       <p role="status" className="mt-4 text-sm text-[var(--color-text-secondary)]">
-                        Ollama is not running, so AI-Worker cannot download a model yet. Install and start <a className="underline" href="https://ollama.com/download" target="_blank" rel="noreferrer">Ollama</a>, then select “Check again” below.
+                        Ollama is not running. Open it to download a model, then select Check device. <a className="underline" href="https://ollama.com/download" target="_blank" rel="noreferrer">Install Ollama</a> if needed.
                       </p>
                     )}
                     {modelCatalog.selectedModel && (
-                      <p role="status" className="mt-4 text-sm">Local model detected: <span className="font-medium">{modelCatalog.selectedModel}</span>. No download needed.</p>
+                      <p role="status" className="mt-4 text-sm">Installed model: <span className="font-medium">{modelCatalog.selectedModel}</span></p>
+                    )}
+                    {selectedModelNeedsMemory && (
+                      <p role="status" className="mt-2 text-sm text-[var(--color-warning)]">
+                        This model needs more free memory. Close apps using a lot of memory or choose a smaller model, then select Check device.
+                      </p>
                     )}
                     {modelCatalog.installedModels.length > 0 && (
                       <label className="mt-4 block max-w-xl text-sm" htmlFor="ollama-model-select">
-                        Active local model
+                        Model for chat and tasks
                         <select
                           id="ollama-model-select"
                           className="mt-2 block w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-card-dark)] px-3 py-2 text-[var(--color-text-primary)]"
@@ -851,42 +864,59 @@ export function LocalApp() {
                           {!modelCatalog.selectedModel && <option value="" disabled>Select an installed local model</option>}
                           {modelCatalog.installedModels.map((model) => <option key={model} value={model}>{model}</option>)}
                         </select>
-                        <span className="mt-1 block text-xs text-[var(--color-text-secondary)]">Only installed local models appear here. Tool and vision support depends on the selected model.</span>
                       </label>
                     )}
                     {!modelCatalog.selectedModel && modelCatalog.configuredModel && (
                       <p role="status" className="mt-4 text-sm text-[var(--color-text-secondary)]">
-                        Configured model {modelCatalog.configuredModel} is not installed. AI-Worker will only download this configured model when it fits this device.
+                        {modelCatalog.configuredModel} is not installed or does not fit this device. Choose an installed model or free memory and storage.
                       </p>
                     )}
-                    {modelCatalog.recommendedModel && !modelCatalog.installedModels.includes(modelCatalog.recommendedModel.ollamaName) && (
-                      <div className="mt-5 rounded-xl bg-[var(--color-card-dark)] p-4">
-                        <h4 className="font-medium">Recommended for this device: {modelCatalog.recommendedModel.name}</h4>
-                        <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
-                          Requires {formatBytes(modelCatalog.recommendedModel.minimumMemoryBytes)} total memory · about {formatBytes(modelCatalog.recommendedModel.estimatedSizeBytes)} to download · keep {formatBytes(modelCatalog.recommendedModel.diskRequiredBytes)} free on disk.
-                        </p>
-                        {modelCatalog.ollamaAvailable && (
-                          <div className="mt-3 flex flex-wrap gap-2">
-                            <Button type="button" variant="secondary" onClick={() => void startModelInstall(modelCatalog.recommendedModel!.id)} disabled={Boolean(modelOperation)}>
-                              {modelSetupState === 'installing' ? 'Downloading…' : modelSetupState === 'failed' || modelSetupState === 'cancelled' ? 'Retry download' : 'Install recommended model'}
-                            </Button>
-                            {modelRequestId && (modelSetupState === 'installing' || modelSetupState === 'picking' || modelSetupState === 'importing') && (
-                              <Button type="button" variant="ghost" onClick={() => void cancelModelOperation()}>Cancel setup</Button>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                    {!modelCatalog.recommendedModel && !modelCatalog.selectedModel && !modelCatalog.configuredModel && (
-                      <p role="status" className="mt-4 text-sm text-[var(--color-text-secondary)]">
-                        No model profile fits currently available memory and storage. Close memory-heavy apps, free disk space, then check again.
-                      </p>
-                    )}
-                    {!modelCatalog.recommendedModel && !modelCatalog.selectedModel && modelCatalog.configuredModel && (
-                      <p role="status" className="mt-4 text-sm text-[var(--color-text-secondary)]">
-                        The configured model is unsupported or does not fit currently available memory and storage. Update AI_WORKER_OLLAMA_MODEL or free resources, then check again.
-                      </p>
-                    )}
+                    <div className="mt-6">
+                      <h4 className="font-medium">Choose a model</h4>
+                      <p className="mt-1 max-w-2xl text-xs leading-5 text-[var(--color-text-secondary)]">Memory and storage figures are conservative app estimates. Keep the listed RAM available before loading; longer chats or other open apps may need more.</p>
+                      <ul className="mt-2 divide-y divide-[var(--color-border)]">
+                        {modelCatalog.modelOptions.map((option) => {
+                          const installed = modelCatalog.installedModels.includes(option.ollamaName)
+                          const selected = modelCatalog.selectedModel === option.ollamaName
+                          const systemMemoryFits = modelCatalog.system.totalMemoryBytes >= option.minimumMemoryBytes
+                          const availableMemoryFits = modelCatalog.system.availableMemoryBytes >= option.minimumAvailableMemoryBytes
+                          const diskFits = modelCatalog.system.availableModelDiskBytes === null || modelCatalog.system.availableModelDiskBytes >= option.diskRequiredBytes
+                          const canInstall = systemMemoryFits && availableMemoryFits && diskFits && modelCatalog.ollamaAvailable
+                          const status = selected ? 'Selected' : installed ? 'Installed' : !systemMemoryFits ? 'Needs more system memory' : !availableMemoryFits ? 'Free memory first' : !diskFits ? 'Free storage first' : modelCatalog.ollamaAvailable ? 'Fits this device' : 'Start Ollama to install'
+                          return (
+                            <li key={option.id} className="py-4 first:pt-3 last:pb-0">
+                              <div className="flex flex-wrap items-start justify-between gap-3">
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                    <h5 className="font-medium">{option.name}</h5>
+                                    {modelCatalog.recommendedModel?.id === option.id && <span className="text-xs text-[var(--color-primary)]">Recommended for this device</span>}
+                                  </div>
+                                  <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">{option.ollamaName} · {option.purpose}</p>
+                                </div>
+                                <span className="rounded-full bg-[var(--color-card-dark)] px-2.5 py-1 text-xs">{status}</span>
+                              </div>
+                              <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs min-[761px]:grid-cols-4">
+                                <div><dt className="text-[var(--color-text-muted)]">System RAM</dt><dd className="mt-0.5">{formatBytes(option.minimumMemoryBytes)}</dd></div>
+                                <div><dt className="text-[var(--color-text-muted)]">Free RAM to load</dt><dd className="mt-0.5">{formatBytes(option.minimumAvailableMemoryBytes)}</dd></div>
+                                <div><dt className="text-[var(--color-text-muted)]">Download</dt><dd className="mt-0.5">~{formatBytes(option.estimatedSizeBytes)}</dd></div>
+                                <div><dt className="text-[var(--color-text-muted)]">Storage to install</dt><dd className="mt-0.5">{formatBytes(option.diskRequiredBytes)}</dd></div>
+                              </dl>
+                              <div className="mt-3">
+                                {installed ? (
+                                  <Button type="button" size="sm" variant={selected ? 'ghost' : 'secondary'} onClick={() => void selectLocalModel(option.ollamaName)} disabled={selected || saving || !preferences}>
+                                    {selected ? 'Selected' : 'Use this model'}
+                                  </Button>
+                                ) : (
+                                  <Button type="button" size="sm" variant="secondary" onClick={() => void startModelInstall(option.id)} disabled={!canInstall || Boolean(modelOperation)}>
+                                    {canInstall ? 'Download model' : status}
+                                  </Button>
+                                )}
+                              </div>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    </div>
                     {modelError && <p role="alert" className="mt-3 text-sm text-red-300">{modelError}</p>}
                     {modelSetupState === 'loading' && <p role="status" className="mt-3 text-sm">Checking hardware and local models…</p>}
                     {modelOperation === 'install' && modelSetupState === 'installing' && (
@@ -932,10 +962,9 @@ export function LocalApp() {
                 )}
               </section>
               <section aria-labelledby="preferences-heading" aria-busy={preferenceLoadState === 'loading' || saving} className="py-6">
-                <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--color-primary)]">Preferences</p>
-                <h3 id="preferences-heading" className="mt-2 text-lg font-semibold tracking-tight">Privacy and resources</h3>
+                <h3 id="preferences-heading" className="text-lg font-semibold tracking-tight">Preferences</h3>
                 <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
-                  Chat and agent handoffs use an on-device model and never fall back to a cloud model. Public web research is off by default; turn it on here and an agent must request it for each task.
+                  Chats and agent tasks use your local model. Web search is optional and off by default.
                 </p>
                 {preferenceLoadState === 'unavailable' && (
                   <p role="status" className="mt-4 text-sm text-[var(--color-text-secondary)]">Native preferences are available in the desktop app only.</p>
@@ -963,7 +992,7 @@ export function LocalApp() {
                       <option value="light">Light</option>
                       <option value="system">Match device</option>
                     </select>
-                    <label htmlFor="resource-preset" className="block text-sm font-medium">Model memory use</label>
+                    <label htmlFor="resource-preset" className="block text-sm font-medium">Model memory</label>
                     <select
                       id="resource-preset"
                       value={selectedPreset}
@@ -971,11 +1000,11 @@ export function LocalApp() {
                       onChange={(event) => setSelectedPreset(event.target.value as PreferencePreset)}
                       className="mt-2 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-dark)] px-3 py-2 text-sm text-[var(--color-text-primary)] disabled:opacity-60"
                     >
-                      <option value="lowImpact">Low impact</option>
-                      <option value="balanced">Balanced</option>
+                      <option value="lowImpact">Use less memory (Low impact)</option>
+                      <option value="balanced">Keep model ready longer (Balanced)</option>
                     </select>
                     <p className="mt-2 text-xs text-[var(--color-text-secondary)]">
-                      Low impact frees model memory after 30 seconds without requests. Balanced keeps the model ready for up to 5 minutes, using more memory for faster follow-up chats.
+                      Low impact unloads after 30 seconds idle. Balanced stays ready for up to 5 minutes for faster replies.
                     </p>
                     <label className="flex items-start gap-3 rounded-xl bg-[var(--color-card-dark)] p-4 sm:col-span-2">
                       <input
@@ -987,15 +1016,14 @@ export function LocalApp() {
                         className="mt-1"
                       />
                       <span>
-                        <span className="block text-sm font-medium">Let agent handoffs search public websites</span>
+                        <span className="block text-sm font-medium">Allow web search for agent tasks</span>
                         <details className="mt-2 text-xs leading-5 text-[var(--color-text-secondary)]">
-                          <summary className="cursor-pointer">See what leaves this device</summary>
-                          <span className="mt-1 block">When enabled and an agent requests web access, search terms go to DuckDuckGo and AI-Worker fetches the public HTTPS pages the agent requests. Search terms and URL paths are shared. Workspace files, handoff notes, saved cookies, and account credentials are not included. Don’t put secrets in prompts or URLs. Model replies stay on this device.</span>
+                          <summary className="cursor-pointer">What gets shared?</summary>
+                          <span className="mt-1 block">When an agent requests web research, search terms and public page links leave this device. Project files, handoff notes, saved cookies, and account credentials are not included. Do not put secrets in prompts or URLs.</span>
                         </details>
                       </span>
                     </label>
                     <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2">
-                      <p className="text-sm text-[var(--color-text-secondary)]">Saved: {preferences.theme} theme · {preferences.resourcePreset === 'balanced' ? 'Balanced model memory' : 'Low-impact model memory'} · public web research {preferences.allowOnlineResearch ? 'on' : 'off'}</p>
                       <Button type="button" variant="secondary" onClick={() => void savePreferences()} disabled={saving || ((selectedTheme ?? preferences.theme) === preferences.theme && selectedPreset === preferences.resourcePreset && selectedAllowOnlineResearch === preferences.allowOnlineResearch)}>
                         {saving ? 'Saving…' : 'Save preferences'}
                       </Button>

@@ -96,11 +96,14 @@ async function main() {
     const address = server.address()
     await page.goto(`http://127.0.0.1:${address.port}/?surface=task-activity`, { waitUntil: 'networkidle' })
     await page.getByRole('heading', { name: 'Task activity' }).waitFor()
+    await page.getByText('Progress, questions, results, and file reviews from connected agents.').waitFor()
     const summary = page.getByRole('region', { name: 'Activity summary' })
     await summary.getByText('1 working').waitFor()
     await summary.getByText('2 needs you').waitFor()
     await summary.getByText('2 recent').waitFor()
-    await page.getByRole('region', { name: 'Agent connections' }).getByText('1 connected').waitFor()
+    const connections = page.getByRole('region', { name: 'Agent connections' })
+    await connections.getByText('1 connected').waitFor()
+    await connections.getByText('Connected agents are available; task processing depends on local model readiness.').waitFor()
     assert.equal((await page.locator('body').innerText()).includes('opaque-session-id'), false)
 
     const attention = page.getByRole('region', { name: 'Tasks needing your attention' })
@@ -131,7 +134,7 @@ async function main() {
       }
     })
     await page.getByRole('status').getByText('You’re all caught up').waitFor()
-    await page.getByRole('status').getByText('5 connected agents are ready. Ask one to hand off a task; its progress and result will appear here.').waitFor()
+    await page.getByRole('status').getByText('From Codex or another connected agent, ask AI-Worker to take a project task. Progress, questions, results, and file reviews will appear here.').waitFor()
     assert.equal((await page.locator('body').innerText()).includes('opaque-0'), false)
 
     await page.evaluate(() => {
@@ -148,7 +151,7 @@ async function main() {
       window.activitySnapshot = { hostSessions: [], unresolvedWrites: [], tasks: [] }
     })
     await page.getByRole('status').getByText('You’re all caught up').waitFor()
-    await page.getByRole('status').getByText('Connect an MCP-compatible agent, then ask it to hand off work to AI-Worker. Progress, questions, and results will appear here.').waitFor()
+    await page.getByRole('status').getByText('In AI Agents, connect an installed agent, then ask it to hand off a project task here.').waitFor()
     assert.deepEqual(errors, [])
     console.log('PASS task activity user-flow E2E (isolated mocked native bridge)')
     console.log(' - brings a task needing an answer into the attention inbox')
