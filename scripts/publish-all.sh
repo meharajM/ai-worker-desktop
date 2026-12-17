@@ -259,7 +259,7 @@ fi
 if [ "$SKIP_BUILD" = false ]; then
   echo "🔧 [2/4] Building JS bundle..."
   npm run prebuild:electron
-  npm run build
+  npm run electron:build
 
 # ── Step 3: Package all platforms ────────────────────────────────────────────
   echo "📦 [3/4] Packaging platforms..."

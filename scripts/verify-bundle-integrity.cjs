@@ -38,7 +38,7 @@ function assert(condition, message, hint = '') {
 console.log('🔍 Running Post-Build Bundle Integrity Verification...\n');
 
 if (!fs.existsSync(BUNDLE)) {
-  console.error(`${FAIL} out/main/index.js not found — run "npm run build" first.`);
+  console.error(`${FAIL} out/main/index.js not found — run "npm run electron:build" first.`);
   process.exit(1);
 }
 

@@ -19,7 +19,7 @@ flowchart LR
 ## What it does
 
 - **Local inference:** MCP task inference uses an on-device Ollama model and never falls back to a cloud model. Apple Silicon development builds also expose an experimental pinned llama.cpp candidate; release installers currently rely on Ollama.
-- **Scoped workspace access:** The host passes the active project path and explicitly grants workspace access. Reads are bounded; each file read is limited to 16 KB.
+- **Scoped workspace access:** The host passes the active project path and explicitly grants workspace access. Reads are bounded; whole-file reads are limited to 16 KB. For text files up to 256 KiB, tasks can also request up to 64 lines at a time.
 - **Useful handoffs:** Start a task, poll progress, answer a question, cancel work, and receive the result with source paths. Multiple host sessions can use the worker independently.
 - **Approved writes:** A proposed file change pauses while AI-Worker shows the target, current contents, and exact proposed contents. No write happens before approval.
 - **Optional public research:** Requires both the AI-Worker Settings opt-in and the host's `web` capability. Search terms and requested URLs leave the device; fetched results return to the host.
@@ -157,7 +157,7 @@ npm run web:build
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 ```
 
-See [MCP readiness and host setup](./docs/AI_WORKER_READINESS_MCP.md) and the [docs index](./docs/README.md). The Tauri desktop app is the supported installer path; Electron sources remain in the repository during the migration.
+See [MCP readiness and host setup](./docs/AI_WORKER_READINESS_MCP.md) and the [docs index](./docs/README.md). Tauri is the active desktop target. Use `npm run dev` for development and `npm run build` for a native build. The legacy Electron app remains available for migration and rollback through `npm run electron:dev` and `npm run electron:build`.
 
 ---
 

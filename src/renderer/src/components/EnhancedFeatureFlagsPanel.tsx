@@ -74,7 +74,7 @@ export function EnhancedFeatureFlagsPanel({ isDevMode }: FeatureFlagsPanelProps)
           <div>
             <h4 className="font-medium text-yellow-400">Development Mode Required</h4>
             <p className="text-sm text-yellow-300/60 mt-1">
-              Feature flags panel is only available in development mode. Run the app with npm run dev.
+              Feature flags panel is only available in development mode. Run the app with npm run electron:dev.
             </p>
           </div>
         </div>

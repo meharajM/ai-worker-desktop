@@ -141,7 +141,7 @@ if [ "$SKIP_BUILD" = false ]; then
 
   echo ""
   echo "📦 Building JS/renderer bundle..."
-  npm run build
+  npm run electron:build
 
   if [ "$BUILD_LINUX" = true ]; then
     echo ""

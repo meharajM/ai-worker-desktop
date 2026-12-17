@@ -182,7 +182,7 @@ if [ "$SKIP_BUILD" = false ]; then
 
   echo ""
   echo "📦 Building JS/renderer bundle..."
-  npm run build
+  npm run electron:build
 
   echo ""
   echo "🍎 Packaging macOS (${BUILD_TARGET})..."
