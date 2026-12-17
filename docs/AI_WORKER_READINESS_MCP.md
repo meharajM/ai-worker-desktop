@@ -20,7 +20,7 @@ AI-Worker adapter ── authenticated loopback ──► Tauri task manager
 
 | Tool | What it does |
 | --- | --- |
-| `get_runtime_status` | Starts the background app if stopped, then reads app availability, privacy mode, and model readiness from local metadata. |
+| `get_runtime_status` | Reads app availability, privacy mode, and model readiness from the existing local snapshot without starting the app. |
 | `ask_local` | Starts the background app if stopped, then sends a bounded prompt to the on-device model. It does not use chat history, memory, files, or tools. |
 | `run_agent_task` | Backward-compatible synchronous handoff. Optional workspace access is limited to bounded list/read/search under the root supplied by the host; this route cannot write. |
 | `start_agent_task` | Starts a bounded background task and returns a task ID. Reads are automatic inside the supplied workspace; an explicitly requested public research task can use the web capability when enabled in AI-Worker Settings; a proposed write pauses for exact-content desktop approval. |
@@ -34,7 +34,7 @@ Requesting `capabilities:["workspace"]` is the host's explicit workspace grant; 
 
 ## Background worker and session windows
 
-Starting this stdio server starts the Tauri app with `--worker-service` when no live Tauri bridge is found. If the app stops while the MCP host stays connected, every runtime tool call checks for a live app and restarts it when needed. Worker mode starts the local bridge and tray service without opening the full app window. Opening AI-Worker normally still opens the full app; Tauri's single-instance handler routes that launch to an existing worker process. The compact Task activity window appears when a host session connects or a task runs, then closes 20 seconds after all tasks and host sessions are idle. Missed host heartbeats expire after 45 seconds. Closing the window does not stop tasks or the bridge.
+Connecting to the stdio server, listing tools, and calling `get_runtime_status` leave the app closed. Inference and task requests can start Tauri with `--worker-service` when no live bridge is available. Idle heartbeats cannot relaunch it. If the app stops while the MCP host stays connected, inference and task calls check for a live app and restart it when needed. Worker mode starts the local bridge and tray service without opening the full app window. Opening AI-Worker normally still opens the full app; Tauri's single-instance handler routes that launch to an existing worker process. The compact Task activity window appears when a host session connects or a task runs, then closes 20 seconds after all tasks and host sessions are idle. Missed host heartbeats expire after 45 seconds. Closing the window does not stop tasks or the bridge.
 
 Each stdio process gets a generated host session ID. A host that multiplexes conversations through one process can pass a stable `hostSessionId` to `start_agent_task` or `run_agent_task`; each task keeps its own task ID, workspace root, and handoff context. The activity window shows host sessions separately and labels tasks with their session. The service tracks up to 16 live sessions and expires missed heartbeats after 45 seconds; the adapter heartbeats every 15 seconds. Up to four tasks may be active at once.
 

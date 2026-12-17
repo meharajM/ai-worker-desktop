@@ -190,8 +190,8 @@ test('MCP task lifecycle uses authenticated Tauri routes and filters task respon
   })
   try {
     await client.connect(transport)
-    assert.deepEqual(hostSessionRequests[0].body, { sessionId: 'lifecycle-session' })
     const catalog = await client.listTools()
+    assert.deepEqual(hostSessionRequests, [])
     const runTaskTool = catalog.tools.find(({ name }) => name === 'run_agent_task')
     const startTaskTool = catalog.tools.find(({ name }) => name === 'start_agent_task')
     assert.equal(runTaskTool.annotations.readOnlyHint, true)
@@ -203,6 +203,7 @@ test('MCP task lifecycle uses authenticated Tauri routes and filters task respon
       arguments: { prompt: 'Inspect the current project.', capabilities: ['workspace'] },
     })
     assert.equal(started.isError, undefined)
+    assert.deepEqual(hostSessionRequests[0].body, { sessionId: 'lifecycle-session' })
     assert.deepEqual(started.structuredContent, { id: taskId, state: 'queued' })
     assert.deepEqual(requests[0].body, {
       prompt: 'Inspect the current project.',

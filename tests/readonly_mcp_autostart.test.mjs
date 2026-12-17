@@ -31,7 +31,7 @@ async function crashFakeRuntime(userData) {
   await sleep(25)
 }
 
-test('runtime tools restart the background app after it stops', { skip: process.platform === 'win32' }, async () => {
+test('discovery stays passive and explicit runtime tools start or restart the background app', { skip: process.platform === 'win32' }, async () => {
   const userData = await fs.mkdtemp(path.join(os.tmpdir(), 'ai-worker-autostart-'))
   const client = new Client({ name: 'ai-worker-autostart-test', version: '1.0.0' })
   const transport = new StdioClientTransport({
@@ -49,6 +49,13 @@ test('runtime tools restart the background app after it stops', { skip: process.
 
   try {
     await client.connect(transport)
+    await client.listTools()
+    assert.deepEqual(await fs.readdir(userData), [])
+
+    const stopped = await client.callTool({ name: 'get_runtime_status', arguments: {} })
+    assert.equal(JSON.parse(stopped.content[0].text).appRunning, false)
+    assert.deepEqual(await fs.readdir(userData), [])
+    await client.callTool({ name: 'ask_local', arguments: { prompt: 'Start inference.' } })
     const initial = await client.callTool({ name: 'get_runtime_status', arguments: {} })
     assert.equal(JSON.parse(initial.content[0].text).version, 'autostart-1')
 
@@ -59,6 +66,10 @@ test('runtime tools restart the background app after it stops', { skip: process.
     assert.equal(await fs.readFile(path.join(userData, 'autostart-count'), 'utf8'), '2')
 
     await crashFakeRuntime(userData)
+    const stoppedStatus = await client.callTool({ name: 'get_runtime_status', arguments: {} })
+    assert.equal(JSON.parse(stoppedStatus.content[0].text).version, 'autostart-2')
+    assert.equal(await fs.readFile(path.join(userData, 'autostart-count'), 'utf8'), '2')
+    await client.callTool({ name: 'ask_local', arguments: { prompt: 'Restart inference.' } })
     const restartedStatus = await client.callTool({ name: 'get_runtime_status', arguments: {} })
     assert.equal(JSON.parse(restartedStatus.content[0].text).version, 'autostart-3')
   } finally {

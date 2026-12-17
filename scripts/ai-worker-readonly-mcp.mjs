@@ -413,7 +413,7 @@ async function requestTauriAtRuntime(pathname, { method = 'GET', body, signal, t
   return result
 }
 
-async function registerHostSession(sessionId = hostSessionId) {
+async function registerHostSession(sessionId) {
   if (shuttingDown) return
   const result = await requestTauriAtRuntime('/host-session/open', {
     method: 'POST',
@@ -437,7 +437,7 @@ async function registerHostSession(sessionId = hostSessionId) {
             activeHostSessionIds.delete(sessionId)
             if (!shuttingDown) {
               try {
-                await ensureTauriRuntime()
+                // A heartbeat may reconnect to a live bridge but must never restart an idle worker.
                 await registerHostSession(sessionId)
               } catch (error) {
                 console.error(`[AI-Worker MCP] Host session heartbeat failed: ${error instanceof Error ? error.message : 'local bridge unavailable'}`)
@@ -591,12 +591,11 @@ const server = new McpServer({ name: 'ai_worker_readonly', version: '1.0.0' })
 
 server.registerTool('get_runtime_status', {
   title: 'Get AI-Worker readiness',
-  description: 'Start AI-Worker’s background app if stopped, then read non-sensitive app, privacy-mode, and local-model readiness metadata. Reads a small metadata-only snapshot and does not inspect chat, memory, workspace files, credentials, or connected services.',
+  description: 'Read non-sensitive app, privacy-mode, and local-model readiness metadata from the existing snapshot. Does not start AI-Worker or inspect chat, memory, workspace files, credentials, or connected services.',
   inputSchema: {},
-  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 }, async () => {
   try {
-    await ensureAppRuntime()
     return { content: [{ type: 'text', text: JSON.stringify(getRuntimeStatus(), null, 2) }] }
   } catch (error) {
     return { content: [{ type: 'text', text: error instanceof Error ? error.message : 'AI-Worker could not be started.' }], isError: true }
@@ -727,17 +726,6 @@ server.registerTool('cancel_agent_task', {
   }
 })
 
-async function startMcpServer() {
-  try {
-    await ensureTauriRuntime()
-    await registerHostSession()
-  } catch (error) {
-    console.error(`[AI-Worker MCP] Background service unavailable: ${error instanceof Error ? error.message : 'unknown local startup error'}`)
-  }
-  // Keep stdout exclusively for MCP JSON-RPC; Node reports fatal errors to stderr.
-  await server.connect(new StdioServerTransport())
-}
-
 process.once('beforeExit', () => { void closeHostSession() })
 for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143]]) {
   process.once(signal, () => {
@@ -745,4 +733,5 @@ for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143]]) {
   })
 }
 
-await startMcpServer()
+// Discovery must stay passive. Runtime tools start the worker on demand.
+await server.connect(new StdioServerTransport())
